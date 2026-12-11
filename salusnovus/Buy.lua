@@ -96,6 +96,16 @@ function B.NewList(name)
     return #s.lists
 end
 
+--- In place: same lines, same spot, still picked (its results stay).
+-- Empty: nil. Duplicates are allowed, as New allows them.
+function B.RenameList(i, name)
+    local s = B.Store()
+    name = Trim(name)
+    if not (s and s.lists[i]) or name == "" then return nil end
+    if s.lists[i].name ~= name then s.lists[i].name = name Changed() end
+    return i
+end
+
 function B.DeleteList(i)
     local s = B.Store()
     if not (s and s.lists[i]) then return end
@@ -651,7 +661,7 @@ function B.Buy()
     if not (sel and sel.fresh and #sel.levels > 0 and not sel.asked and not sel.pending) then return false end
     local ah = AH()
     if sel.commodity then
-        local qty = sel.qty or sel.levels[1].qty
+        local qty = sel.qty or 1
         if not A().Claim("buy", function() sel.asked, sel.quote, sel.confirming = nil, nil, nil Changed() end) then
             Say("Another purchase is going through; try again in a moment")
             return false
@@ -772,10 +782,10 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
         end
         table.sort(levels, function(p, q) return p.unit < q.unit end)
         sel.commodity, sel.levels, sel.fresh = true, levels, true
-        -- the cheapest listing's quantity (Alex); a refresh keeps an amount
+        -- one unit to start (Alex, 2026-10-22); a refresh keeps an amount
         -- typed (clamped to what's there) and never touches one asked for
         if not sel.asked then
-            sel.qty = sel.qty and levels[1] and math.min(sel.qty, B.Available()) or (levels[1] and levels[1].qty or nil)
+            sel.qty = sel.qty and levels[1] and math.min(sel.qty, B.Available()) or (levels[1] and 1 or nil)
         end
         if B.message and B.message:find("^No answer") then B.message = nil end
         Changed()

@@ -1,12 +1,15 @@
 --[[ Salus Novus -- the wishlist window (/sn wish, or the sidebar launcher).
 
-Laid out like the Boss Visualizer: a sidebar with a Mine / Party switch over
-the dungeon list (multiselect rows, name and level range; opened on the
-dungeons within 8 levels), and the content to the right. Mine: a slot filter
-across the picked dungeons and a card per item you can equip, in two
-columns: the item's own tooltip (exactly as on hover), and on a click its
-spec and BIS/Upgrade tags (a right-click clears them). Party: dungeons ranked
-by the group's wishes, by most wanted entries or by most party members.
+Laid out like the Boss Visualizer: a sidebar with a Dungeons / All switch
+over the dungeon list (multiselect rows, name and level range; opened on the
+dungeons within 8 levels), and the content to the right. Dungeons: a slot
+filter across the picked dungeons and a card per item you can equip, in
+three columns: the item's own tooltip (exactly as on hover), and on a click
+its spec and BIS/Upgrade tags (a right-click clears them). All (Alex,
+2026-10-11): your wishes and the group's in one place, dungeons ranked by
+most wanted entries or by most party members; a card you wish for is
+managed as on Dungeons (half-made ones too, so one being finished stays),
+the group's alone are read only. (Internal view keys stay "mine"/"party".)
 ]]
 
 local _, ns = ...
@@ -119,7 +122,7 @@ local function Build()
     end)
     shell.subtitle:SetText("")
 
-    -- Sidebar: Mine / Party, then the dungeons.
+    -- Sidebar: Dungeons / All, then the dungeons.
     frame.modeStrip = CreateFrame("Frame", nil, shell.side)
     frame.modeStrip:SetHeight(26)
     frame.modeStrip:SetPoint("TOPLEFT", shell.side, "TOPLEFT", 12, -HEADER_H - 12)
@@ -129,15 +132,19 @@ local function Build()
     frame.modeStrip.border:SetColor(1, 1, 1, 0.10)
     frame.modeStrip.border:Show()
     frame.modeButtons = {}
-    for i, def in ipairs({ { "mine", "Mine" }, { "party", "Party" } }) do
+    for i, def in ipairs({ { "mine", "Dungeons" }, { "party", "All" } }) do
         local b = MakeSegment(frame.modeStrip, def[2])
         b:SetPoint("TOPLEFT", frame.modeStrip, "TOPLEFT", (i - 1) * ((SIDEBAR_W - 24) / 2), 0)
         b:SetWidth((SIDEBAR_W - 24) / 2)
         b.view = def[1]
-        b:SetScript("OnClick", function() UI.view = def[1] UI.Refresh() end)
+        b:SetScript("OnClick", function()
+            if def[1] == "party" then UI.allOrder = nil end      -- a deliberate re-rank
+            UI.view = def[1] UI.Refresh()
+        end)
         frame.modeButtons[i] = b
     end
     frame.tabMine, frame.tabParty = frame.modeButtons[1], frame.modeButtons[2]
+    frame.tabDungeons, frame.tabAll = frame.tabMine, frame.tabParty
 
     frame.dungeonList = Th.MakeScrollArea(shell.side)
     frame.dungeonList:SetPoint("TOPLEFT", shell.side, "TOPLEFT", 0, -HEADER_H - 48)
@@ -147,7 +154,7 @@ local function Build()
 
     local content = shell.content
 
-    -- Mine
+    -- Dungeons (internally "mine")
     local mine = CreateFrame("Frame", nil, content)
     mine:SetPoint("TOPLEFT", PAD, -14)
     mine:SetPoint("BOTTOMRIGHT", -PAD, 12)
@@ -162,15 +169,17 @@ local function Build()
     mine.empty:SetWordWrap(true)
     mine.empty:SetJustifyH("LEFT")
 
-    -- Party
+    -- All (internally "party")
     local party = CreateFrame("Frame", nil, content)
     party:SetPoint("TOPLEFT", PAD, -14)
     party:SetPoint("BOTTOMRIGHT", -PAD, 12)
     frame.party = party
-    party.byTotal = Chip(party, "Most wanted", 16, function() UI.sort = "total" UI.Refresh() end)
+    party.byTotal = Chip(party, "Most items", 16, function() UI.sort = "total" UI.allOrder = nil UI.Refresh() end)
     party.byTotal:SetPoint("TOPLEFT", 0, 0)
-    party.byPeople = Chip(party, "Most party members", 16, function() UI.sort = "people" UI.Refresh() end)
-    party.byPeople:SetPoint("LEFT", party.byTotal, "RIGHT", 4, 0)
+    party.byBis = Chip(party, "Most BIS", 16, function() UI.sort = "bis" UI.allOrder = nil UI.Refresh() end)
+    party.byBis:SetPoint("LEFT", party.byTotal, "RIGHT", 4, 0)
+    party.byPeople = Chip(party, "Most party members", 16, function() UI.sort = "people" UI.allOrder = nil UI.Refresh() end)
+    party.byPeople:SetPoint("LEFT", party.byBis, "RIGHT", 4, 0)
     party.scroll = MakeScroll(party)
     party.scroll:SetPoint("TOPLEFT", 0, -42)
     party.scroll:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -396,7 +405,7 @@ end
 
 --- Lay a card out: tooltip, the line under it (when it has one), and
 -- (Mine, opened) the chips; returns its height.
-local function LayoutCard(r, width, chips)
+local function LayoutCard(r, width, chips, below)
     local tipH = FillTip(r)
     -- a column narrowed to fit the screen: the tooltip shrinks with it (it
     -- spilled over the next card: the sweep)
@@ -426,6 +435,8 @@ local function LayoutCard(r, width, chips)
             bar:SetWidth(width - 2)
             local fh = Flow(chips, bar, 8, -8, width - 18, 6)
             bar:SetHeight(fh + 16)
+            -- (All: under the who line, the card grows -- who wants it stays in sight)
+            if below then h = h + fh + 16 end
             bar:ClearAllPoints()
             bar:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 1, 1)
             bar:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -1, 1)
@@ -437,25 +448,25 @@ local function LayoutCard(r, width, chips)
     return h
 end
 
-local function ItemRow(i)
-    local m = frame.mine
-    local r = m.rows[i]
-    if r then return r end
-    -- Mine (Alex): a click opens the card's spec / BIS / Upgrade buttons and a
-    -- second click folds them away, picks kept; a right-click clears them all.
-    r = ItemCard(m.scroll.list)
+-- (Alex) a click opens the card's spec / BIS / Upgrade buttons and a second
+-- click folds them away, picks kept; a right-click clears them all. On All
+-- the group's cards (readOnly) take no clicks: no adding from there.
+local function CardClick(self, button)
+    if not self.id or self.readOnly then return end
+    if button == "RightButton" then
+        if W().Get(self.id) then W().Wish(self.id, false) end
+        return
+    end
+    -- something you own isn't flagged at all (Alex): no buttons
+    if W().Owned(self.id) then UI.open[self.id] = nil UI.Refresh() return end   -- (turns green, not silent)
+    UI.open[self.id] = not UI.open[self.id] or nil
+    UI.Refresh()
+end
+
+--- A card that takes clicks, with the strip its buttons come in on.
+local function Manageable(r)
     r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    r:SetScript("OnClick", function(self, button)
-        if not self.id then return end
-        if button == "RightButton" then
-            if W().Get(self.id) then W().Wish(self.id, false) end
-            return
-        end
-        -- something you own isn't flagged at all (Alex): no buttons
-        if W().Owned(self.id) then UI.open[self.id] = nil UI.Refresh() return end   -- (turns green, not silent)
-        UI.open[self.id] = not UI.open[self.id] or nil
-        UI.Refresh()
-    end)
+    r:SetScript("OnClick", CardClick)
     r.chips = {}
     -- the strip the buttons come in on: solid, over the tooltip
     r.chipBar = CreateFrame("Frame", nil, r)
@@ -467,6 +478,14 @@ local function ItemRow(i)
     r.chipBar.line:SetPoint("TOPLEFT")
     r.chipBar.line:SetPoint("TOPRIGHT")
     r.chipBar:Hide()
+    return r
+end
+
+local function ItemRow(i)
+    local m = frame.mine
+    local r = m.rows[i]
+    if r then return r end
+    r = Manageable(ItemCard(m.scroll.list))
     m.rows[i] = r
     return r
 end
@@ -538,15 +557,18 @@ function UI.Fit(colW)
     frame:SetWidth(math.max(WIN_W, Chrome() + COLS * colW))
     return colW
 end
-local function Place(r, list, colY, colW, h)
-    local c = 1
-    for k = 2, COLS do if colY[k] < colY[c] then c = k end end
+local function Place(r, list, colY, colW, h, c, slot)
+    if not c then
+        c = 1
+        for k = 2, COLS do if colY[k] < colY[c] then c = k end end
+    end
     r:SetWidth(colW)
     r:SetHeight(h)
     r:ClearAllPoints()
     r:SetPoint("TOPLEFT", list, "TOPLEFT", (c - 1) * (colW + CARD_GAP), -colY[c])
     r:Show()
-    colY[c] = colY[c] + h + CARD_GAP
+    colY[c] = colY[c] + (slot or h) + CARD_GAP
+    return c
 end
 
 local function DrawMine()
@@ -640,7 +662,7 @@ end
 
 local function PartyCard(i)
     local p = frame.party
-    p.cards[i] = p.cards[i] or ItemCard(p.scroll.list)
+    p.cards[i] = p.cards[i] or Manageable(ItemCard(p.scroll.list))
     return p.cards[i]
 end
 
@@ -661,26 +683,67 @@ end
 UI.ClassName = ClassName
 UI.BIS_RED = BIS_RED
 
+--- All holds its order between deliberate re-ranks (a sort chip, the All
+-- tab, reopening): an edit or a party list doesn't move the cards under the
+-- pointer. What's new goes after; what went leaves its place empty.
+-- UI.allOrder = { {name, items = { {id, col, h} } } }, as last drawn.
+local function Frozen(ranked)
+    local prev = UI.allOrder
+    if not prev or #ranked == 0 then
+        local out = {}
+        for _, d in ipairs(ranked) do
+            local items = {}
+            for _, it in ipairs(d.items) do items[#items + 1] = { it = it, id = it.id } end
+            out[#out + 1] = { name = d.name, items = items }
+        end
+        return out
+    end
+    local byName = {}
+    for _, d in ipairs(ranked) do byName[d.name] = d end
+    local out, had = {}, {}
+    local function Merge(name, old)
+        local d, live, seen, items = byName[name], {}, {}, {}
+        had[name] = true
+        for _, it in ipairs(d and d.items or {}) do live[it.id] = it end
+        for _, o in ipairs(old) do
+            seen[o.id] = true
+            items[#items + 1] = { it = live[o.id], id = o.id, col = o.col, h = o.h }
+        end
+        for _, it in ipairs(d and d.items or {}) do
+            if not seen[it.id] then items[#items + 1] = { it = it, id = it.id } end
+        end
+        out[#out + 1] = { name = name, items = items }
+    end
+    for _, o in ipairs(prev) do Merge(o.name, o.items) end
+    for _, d in ipairs(ranked) do if not had[d.name] then Merge(d.name, {}) end end
+    return out
+end
+
 local function DrawParty()
     local p, Th = frame.party, T()
     if p.byTotal.SetPrimary then p.byTotal:SetPrimary(UI.sort == "total") end
+    if p.byBis.SetPrimary then p.byBis:SetPrimary(UI.sort == "bis") end
     if p.byPeople.SetPrimary then p.byPeople:SetPrimary(UI.sort == "people") end
     p.scroll.Fit()
-    local ranked = W().Rank(UI.sort)
+    local ranked = W().Rank(UI.sort, true)        -- (with your half-made wishes: local only)
+    local shown = Frozen(ranked)
     local nh, nc, y = 0, 0, 0
     -- every card first, to measure the columns
     local all = {}
-    for _, d in ipairs(ranked) do
-        for _, it in ipairs(d.items) do
-            local r = PartyCard(#all + 1)
-            FillCard(r, it.id)
-            all[#all + 1] = r
+    for _, d in ipairs(shown) do
+        for _, s in ipairs(d.items) do
+                if s.it then
+                    local r = PartyCard(#all + 1)
+                    FillCard(r, s.id)
+                    all[#all + 1] = r
+                end
         end
     end
     local colW = ColumnWidth(all)
     colW = UI.Fit(colW)
     p.scroll.Fit()
-    for di, d in ipairs(ranked) do
+    local order = {}
+    for di, d in ipairs(shown) do
         if di > 1 then y = y + 14 end
         nh = nh + 1
         local l = PartyHeading(nh)
@@ -693,28 +756,46 @@ local function DrawParty()
         -- One card per item, two columns under the dungeon: who wants it, in
         -- class colour, after the boss.
         local colY = { y, y, y }
-        for _, it in ipairs(d.items) do
-            nc = nc + 1
-            local r = PartyCard(nc)
-            FillCard(r, it.id)
-            local who = {}
-            for _, w in ipairs(it.wanters) do
-                -- "Cosmo (Restoration) BIS": the specs it is for, BIS in red,
-                -- Upgrade in the line's own grey.
-                local spec = #w.specs > 0 and (" (" .. table.concat(w.specs, "/") .. ")") or ""
-                local tag = w.tag == "bis" and (" " .. BIS_RED .. "BIS|r") or (w.tag == "up" and " Upgrade" or "")
-                who[#who + 1] = ClassName(w.player, w.class) .. spec .. tag
+        local kept = {}
+        order[#order + 1] = { name = d.name, items = kept }
+        for _, s in ipairs(d.items) do
+            local it = s.it
+            if not it then
+                colY[s.col] = colY[s.col] + s.h + CARD_GAP        -- gone: its place stays empty
+                kept[#kept + 1] = s
+            else
+                nc = nc + 1
+                local r = PartyCard(nc)
+                FillCard(r, it.id)
+                local who = {}
+                for _, w in ipairs(it.wanters) do
+                    -- "Cosmo (Restoration) BIS": the specs it is for, BIS in red,
+                    -- Upgrade in the line's own grey.
+                    local spec = #w.specs > 0 and (" (" .. table.concat(w.specs, "/") .. ")") or ""
+                    local tag = w.tag == "bis" and (" " .. BIS_RED .. "BIS|r") or (w.tag == "up" and " Upgrade" or "")
+                    who[#who + 1] = ClassName(w.player, w.class) .. spec .. tag
+                end
+                r.sub:SetText(it.boss .. "  \194\183  " .. table.concat(who, ", "))
+                -- yours: the same buttons as on Dungeons; the group's alone: none
+                local mine = it.wanters[1] and it.wanters[1].me
+                r.readOnly = not mine
+                local chips
+                if mine then chips = RowChips(r, it, W().Get(it.id))
+                else for _, c in ipairs(r.chips) do c:Hide() end end
+                local h = LayoutCard(r, colW, chips, true)
+                -- shrunk (folded, cleared): its place keeps its size, nothing below slides up
+                local slot = math.max(h, s.h or 0)
+                kept[#kept + 1] = { id = it.id, col = Place(r, p.scroll.list, colY, colW, h, s.col, slot), h = slot }
             end
-            r.sub:SetText(it.boss .. "  \194\183  " .. table.concat(who, ", "))
-            Place(r, p.scroll.list, colY, colW, LayoutCard(r, colW))
         end
         y = math.max(colY[1], colY[2], colY[3])
     end
+    UI.allOrder = order
     for i = nh + 1, #p.lines do p.lines[i]:Hide() end
     for i = nc + 1, #p.cards do p.cards[i]:Hide() p.cards[i].id = nil end
     p.scroll.list:SetHeight(math.max(10, y))
     p.empty:SetShown(#ranked == 0)
-    p.empty:SetText("Nobody has wished for anything yet. Lists arrive from party members who run Salus Novus.")
+    p.empty:SetText("Nothing wished for yet.")
     p.count = #ranked
 end
 
@@ -752,6 +833,7 @@ function UI.Shown() return frame ~= nil and frame:IsShown() end
 --- Open: load the data, pick what this character picked last time
 -- (nothing, the first time).
 function UI.Open()
+    UI.allOrder = nil                          -- reopened: ranked afresh
     Build()
     shell:Repaint()
     frame:Show()
@@ -786,9 +868,10 @@ local function Queue()
 end
 ns.Wishlist.OnChanged = Queue
 UI.Queue = Queue
--- an item gained or lost changes a card's OWNED state (they went stale: the sweep)
-ns.On("BAG_UPDATE_DELAYED", function() if UI.view == "mine" then Queue() end end)
-ns.On("PLAYER_EQUIPMENT_CHANGED", function() if UI.view == "mine" then Queue() end end)
+-- an item gained or lost changes a card's OWNED state (they went stale: the
+-- sweep), and on All whether your half-made wish still shows
+ns.On("BAG_UPDATE_DELAYED", Queue)
+ns.On("PLAYER_EQUIPMENT_CHANGED", Queue)
 -- party traffic and roster changes redraw only the party view (every
 -- message rebuilt every card of Mine: the sweep)
 ns.Wishlist.OnPartyChanged = function() if UI.view == "party" then Queue() end end

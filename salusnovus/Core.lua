@@ -77,6 +77,7 @@ ns.defaults = {
         fontSize = 11, color = { r = 0.3, g = 0.6, b = 1 },
         byRemaining = true, byRemainingAt = 3,
         grace = 2.5,            -- seconds a landed bar reads "now" before it drops
+        clock = true,           -- Show pull timers: m:ss since the pull on the stack
     },
     queue = {
         enabled = true, count = 5, size = 48, shrink = 100, gap = 6, direction = "right",
@@ -116,6 +117,7 @@ ns.defaults = {
     -- `words` is a SET (word -> true); a removed default is stored as
     -- false so this seeding does not bring it back. On/off is the Quality
     -- of Life module switch (modules.qol), not a setting of its own.
+    groupFilter = { classes = {}, roles = {} },  -- class / TANK, HEALER -> "has" | "lacks" (GroupFilter.lua)
     chatFilter = { words = { asmon = true, olympus = true, trump = true, republican = true, democrat = true } },
     -- Sidebar sections fold: [moduleKey or "global"] = true (folded) /
     -- false (open). A module switch writes it; a click on the heading
@@ -135,6 +137,15 @@ ns.defaults = {
     -- campfire kit ready, or within kitMinutes of it, or a campfire in range)
     -- or "always"; alpha = the background's opacity, 0-100.
     camping = { enabled = true, alpha = 90 },
+    foodBar = { enabled = true, size = 32 },  -- FoodBar.lua: the food bar
+    trinketRack = { enabled = true, size = 32 },  -- TrinketRack.lua: the trinket rack
+    -- RaidChecklist.lua: items = { { id, need } } to bring; enabled = its bar
+    raidChecklist = { enabled = true, size = 32, items = {} },
+    -- CombatConsumes.lua: items = { { id } } on the bar, his order; textSize = the countdown
+    combatConsumes = { enabled = true, size = 32, textSize = 14, showCount = true, items = {} },
+    -- RaidBuffs.lua: track = his check boxes (key = true/false; unset: the list's default);
+    -- layout "horizontal"/"vertical", perLine icons per row/column
+    raidBuffs = { enabled = true, size = 32, textSize = 14, layout = "horizontal", perLine = 40, track = {} },
     -- Auction (Quality of Life): the Snipe tab on the auction house; a scan
     -- on opening it; the least profit per item worth showing (copper).
     -- Investing: a budget of investPct% of your gold, commodities with at
@@ -145,11 +156,22 @@ ns.defaults = {
                 investMaxShare = 10 },     -- percent: the most of a commodity's supply one buy may take
     -- Wishlist (Quality of Life): lists live in SalusNovusDB.wishlist[character].
     wishlist = {},
+    -- Rogue (its own module): one icon per tracked ability, each on its own
+    -- anchor (Rogue.lua). zoom = % of the icon cut away; the duration sits
+    -- under the icon at textSize, nudged by textX / textY (Alex, 2026-11-13).
+    rogue = {
+        zoom = 14, textSize = 14, textX = 0, textY = 0,
+        size = {},              -- [tracker key] = px; unset = 40 (Rogue.SizeOf)
+        decimals = 5,           -- tenths on the duration below this many seconds; 0 = never
+        track = { sliceAndDice = true, ghostlyStrike = true, cheapShot = true, kidneyShot = true,
+                  rupture = true, garrote = true, bladeFlurry = true, adrenalineRush = true, eureka = true,
+                  mainHand = true, offHand = true },
+    },
     abilities = {},             -- [tostring(spellID)] = Abilities.lua record
     unlocked = false,           -- when false, no anchor can be dragged
     -- Master switches, one per module in the options sidebar. Off: nothing
     -- of that module renders or arms in a fight; its pages stay listed.
-    modules = { bossWarnings = true, qol = true },
+    modules = { bossWarnings = true, qol = true, rogue = true },
 }
 
 function ns.ModuleOn(key)
@@ -671,6 +693,15 @@ function ns.SnapMovable(frame)
             candY[#candY + 1] = oy
             candY[#candY + 1] = oy + oh / 2 - h / 2
             candY[#candY + 1] = oy - oh / 2 + h / 2
+            -- side by side, edge to edge: only between frames that ask for it
+            -- (the Rogue icons build rows that way -- Alex, 2026-11-13; the
+            -- other anchors keep the old pulls)
+            if frame.__snapSides and other.__snapSides then
+                candX[#candX + 1] = ox - ow / 2 - w / 2
+                candX[#candX + 1] = ox + ow / 2 + w / 2
+                candY[#candY + 1] = oy + oh / 2 + h / 2
+                candY[#candY + 1] = oy - oh / 2 - h / 2
+            end
         end
     end
     local function Best(v, cands)

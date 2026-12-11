@@ -1,14 +1,14 @@
 --[[ Salus Novus -- the Buy tab on the auction house.
 
   left     Browse: the AH's own categories; Lists: your shopping lists
-           (New, Import, Export, Delete)
+           (New, Rename, Import, Export, Delete: a second click deletes)
   top      a search box (Search; with a list: Add to list, Search list),
            then the filters: level range, quality, usable only
   list     item, Exact (per list line), level, listed, price -- the
            headers sort; a browse loads more on "More results"; a list
            shows every line, greyed until searched or when nothing matches
   bottom   the clicked item: a commodity buys from the cheapest listing up
-           (quantity starts at the cheapest listing's), an item the
+           (quantity starts at 1), an item the
            cheapest auction; Buy, then Confirm at the client's quote
 ]]
 
@@ -40,7 +40,7 @@ local function Money(c) return AU().Money(c) end
 
 -- ------------------------------------------------------------ the dialog
 
---- New list / Import / Export, over the panel.
+--- New list / Rename / Import / Export, over the panel.
 local function Dialog()
     if panel.dialog then return panel.dialog end
     local Th = T()
@@ -81,6 +81,11 @@ local function Dialog()
         local b = B()
         if d.mode == "new" then
             if b.NewList(d.name:GetText()) then UI.detail = false d:Hide() UI.Refresh() end   -- out of a drill-down (sweep 6)
+        elseif d.mode == "rename" then
+            local idx                                   -- the list it opened on (the pick may have moved under it)
+            for i, l in ipairs(b.Lists()) do if l == d.target then idx = i end end
+            if not idx then d:Hide()
+            elseif b.RenameList(idx, d.name:GetText()) then d:Hide() UI.Refresh() end
         elseif d.mode == "import" then
             if b.Import(d.name:GetText(), d.text:GetText()) then UI.detail = false d:Hide() UI.Refresh() end
         else
@@ -98,13 +103,18 @@ function UI.OpenDialog(mode)
     local cur, idx = B().Current()
     d.name:SetText("")
     d.text:SetText("")
-    local showName, showText = mode ~= "export", mode ~= "new"
+    d.target = cur
+    local showName, showText = mode ~= "export", mode ~= "new" and mode ~= "rename"
     d.nameLabel:SetShown(showName)
     d.name:SetShown(showName)
     d.text:SetShown(showText)
     if mode == "new" then
         d.title:SetText("New list")
         d.ok:SetText("Create")
+    elseif mode == "rename" then
+        d.title:SetText("Rename list")
+        d.name:SetText(cur and cur.name or "")
+        d.ok:SetText("Save")
     elseif mode == "import" then
         d.title:SetText("Import a list: one item name per line")
         d.ok:SetText("Import")
@@ -115,7 +125,8 @@ function UI.OpenDialog(mode)
     end
     d.close:SetShown(mode ~= "export")
     d:Show()
-    if mode == "export" then d.text:SetFocus() d.text:HighlightText() elseif showName then d.name:SetFocus() end
+    if mode == "export" then d.text:SetFocus() d.text:HighlightText()
+    elseif showName then d.name:SetFocus() d.name:HighlightText() end   -- (focus already there: typing still replaces the name)
 end
 
 -- ------------------------------------------------------------ rows
@@ -241,6 +252,29 @@ end
 
 -- ------------------------------------------------------------ the panel
 
+--- Delete takes two clicks: "Sure?", then gone. Armed for one list, 3 s.
+local function Disarm()
+    UI.armed = nil
+    if panel and panel.listActions.Delete then panel.listActions.Delete:SetText("Delete") end
+end
+UI.Disarm = Disarm
+
+function UI.DeleteClick()
+    local cur, i = B().Current()
+    if not i then Disarm() return end
+    if UI.armed ~= cur then
+        UI.armed = cur
+        panel.listActions.Delete:SetText("Sure?")
+        local mine = {}                                 -- this arming only: a later one keeps its own 3 s
+        UI.armTag = mine
+        if C_Timer and C_Timer.After then C_Timer.After(3, function() if UI.armTag == mine and UI.armed then Disarm() end end) end
+        return
+    end
+    Disarm()
+    UI.detail = false
+    B().DeleteList(i)
+end
+
 local function Build()
     local ahf = rawget(_G, "AuctionHouseFrame")
     if panel or not ahf then return panel end
@@ -296,18 +330,20 @@ local function Build()
     panel.sideHead:SetText("LISTS")
     panel.lists = Th.MakeScrollArea(panel.side)
     panel.lists:SetPoint("TOPLEFT", panel.side, "TOPLEFT", 0, -56)
-    panel.lists:SetPoint("BOTTOMRIGHT", panel.side, "BOTTOMRIGHT", -20, 54)   -- above New/Import/Export/Delete
+    panel.lists:SetPoint("BOTTOMRIGHT", panel.side, "BOTTOMRIGHT", -20, 80)   -- above New/Rename/Import/Export/Delete
     panel.lists.child:SetWidth(SIDE_W - 14)
     AU().Thick(panel.lists)
     panel.listButtons = {}
     panel.listActions = {}
-    local acts = { { "New", function() UI.OpenDialog("new") end }, { "Import", function() UI.OpenDialog("import") end },
+    local acts = { { "New", function() UI.OpenDialog("new") end },
+                   { "Rename", function() if B().Current() then UI.OpenDialog("rename") end end },
+                   { "Import", function() UI.OpenDialog("import") end },
                    { "Export", function() if B().Current() then UI.OpenDialog("export") end end },
-                   { "Delete", function() local _, i = B().Current() if i then UI.detail = false B().DeleteList(i) end end } }
+                   { "Delete", function() UI.DeleteClick() end } }
     for k, a in ipairs(acts) do
         local b = Th.MakeButton(panel.side)
         b:SetSize(76, 22)
-        b:SetPoint("BOTTOMLEFT", panel.side, "BOTTOMLEFT", ((k - 1) % 2) * 80, math.floor((k - 1) / 2) == 0 and 26 or 0)
+        b:SetPoint("BOTTOMLEFT", panel.side, "BOTTOMLEFT", ((k - 1) % 2) * 80, (2 - math.floor((k - 1) / 2)) * 26)
         b:SetText(a[1])
         b:SetScript("OnClick", function(self) if self.enabledState ~= false then a[2]() end end)
         panel.listActions[a[1]] = b
@@ -563,7 +599,9 @@ local function DrawLists()
     for i = #lists + 1, #panel.listButtons do panel.listButtons[i]:Hide() end
     panel.lists.child:SetHeight(math.max(10, #lists * 26))
     panel.listActions.Export:SetEnabledState(cur ~= nil)
+    panel.listActions.Rename:SetEnabledState(cur ~= nil)
     panel.listActions.Delete:SetEnabledState(cur ~= nil)
+    if UI.armed and UI.armed ~= B().Current() then Disarm() end   -- another list picked: back to Delete
     panel.add:SetEnabledState(cur ~= nil)
     panel.searchList:SetEnabledState(cur ~= nil and B().run.state ~= "searching")
 end
@@ -660,8 +698,8 @@ local function DrawSelection()
     if sel.commodity then
         panel.qty:SetShown(not sel.asked)                -- a quote out: its amount stands, no box to type in
         if sel.asked and panel.qty:HasFocus() == true then panel.qty:ClearFocus() end
-        if panel.qty:HasFocus() ~= true then panel.qty:SetText(tostring(sel.qty or sel.levels[1].qty)) end
-        local qty = sel.qty or sel.levels[1].qty
+        if panel.qty:HasFocus() ~= true then panel.qty:SetText(tostring(sel.qty or 1)) end
+        local qty = sel.qty or 1
         if sel.quote then
             panel.buy:SetText("Confirm " .. Money(sel.quote.total))
             panel.cancel:Show()
@@ -849,6 +887,7 @@ function UI.Show()
 end
 function UI.Hide()
     if panel then
+        Disarm()
         panel:Hide()
         if panel.dialog then panel.dialog:Hide() end
     end
@@ -856,4 +895,8 @@ end
 function UI.Shown() return panel ~= nil and panel:IsShown() end
 
 ns.Buy.OnChange = function() UI.Refresh() end
+
+local closer = CreateFrame("Frame")                 -- the AH closing: an armed Delete lets go
+pcall(closer.RegisterEvent, closer, "AUCTION_HOUSE_CLOSED")
+closer:SetScript("OnEvent", function() Disarm() end)
 AU().AddView({ key = "buy", label = "Buy", show = UI.Show, hide = UI.Hide, shown = UI.Shown })

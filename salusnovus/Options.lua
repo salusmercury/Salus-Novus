@@ -47,6 +47,7 @@ local HEAD_RULE_TEX = "Interface\\AddOns\\SalusNovus\\Textures\\taper.tga"
 local MODULES = {
     { key = "bossWarnings", label = "Boss Warnings" },
     { key = "qol",          label = "Quality of Life" },
+    { key = "rogue",        label = "Rogue" },
 }
 local MODULE_BY_SECTION = {}
 for _, m in ipairs(MODULES) do MODULE_BY_SECTION[m.label] = m end
@@ -61,8 +62,12 @@ local GROUPS = {
     { section = "Quality of Life", module = "qol",       key = "quests",     label = "Quests",          pages = { "quests" } },
     { section = "Quality of Life", module = "qol",       key = "session",    label = "Session",         pages = { "session" } },
     { section = "Quality of Life", module = "qol",       key = "camping",    label = "Camping",         pages = { "camping" } },
+    { section = "Quality of Life", module = "qol",       key = "food",       label = "Food",            pages = { "food" } },
+    { section = "Quality of Life", module = "qol",       key = "trinkets",   label = "Trinkets",        pages = { "trinkets" } },
+    { section = "Quality of Life", module = "qol",       key = "raid",       label = "Raid",            pages = { "raid", "consumes", "buffs" } },
     { section = "Quality of Life", module = "qol",       key = "auction",    label = "Auction",         pages = { "auction" } },
     { section = "Quality of Life", module = "qol",       key = "trainer",    label = "Trainer",         pages = { "trainer" } },
+    { section = "Rogue",           module = "rogue",     key = "rogue",      label = "Icons",           pages = { "rogue" } },
 }
 local PAGE_GROUP, PAGE_MODULE = {}, {}
 for _, g in ipairs(GROUPS) do
@@ -116,7 +121,25 @@ local function MeasureSidebar()
 end
 MeasureSidebar()
 
-local PAGE_STRIP_LABEL = { bars = "Bars", queue = "Ability Queue", preview = "Ability Preview", messages = "Messages", health = "Health Bars", reminders = "Reminders", global = "Settings", chat = "Chat", font = "Font", quests = "Quests", session = "Session", camping = "Camping", auction = "Auction", trainer = "Trainer" }
+-- The foot rows (Wishlist, Keybind Visualizer) are pinned to the sidebar's
+-- bottom: line + two rows + margins. The panel is tall enough for every
+-- section open plus the foot, so a new row never runs into it (Alex's
+-- screenshot, 2026-11-29: Trinkets pushed Rogue's Icons onto the foot).
+local FOOT_H = 100
+local function PanelHeight()
+    local y, last = 0, nil
+    for _, g in ipairs(GROUPS) do
+        if g.section ~= last then
+            if last then y = y + 10 end
+            y = y + NAV_HEAD_H
+            last = g.section
+        end
+        y = y + NAV_SUB_H
+    end
+    return math.max(PANEL_H, HEADER_H + 14 + y + FOOT_H)
+end
+
+local PAGE_STRIP_LABEL = { bars = "Bars", queue = "Ability Queue", preview = "Ability Preview", messages = "Messages", health = "Health Bars", reminders = "Reminders", global = "Settings", chat = "Chat", font = "Font", quests = "Quests", session = "Session", camping = "Camping", food = "Food", trinkets = "Trinkets", raid = "Raid Checklist", consumes = "Combat Consumes", buffs = "Raid Buffs/Debuffs", auction = "Auction", trainer = "Trainer", rogue = "Icons" }
 
 local panel
 local shell
@@ -1197,9 +1220,11 @@ PAGE_BODY.bars = function()
     local brSp = MakeStepper(pg, "Spacing:", brH, 0, 20,
         function() return br().spacing end, function(v) br().spacing = v end,
         function(v) return v .. " px" end, brOn)
-    MakeStepper(pg, "Hold at zero:", brSp, 0, 100,
+    local brHold = MakeStepper(pg, "Hold at zero:", brSp, 0, 100,
         function() return math.floor((br().grace or 2.5) * 10) end, function(v) br().grace = v / 10 end,
         function(v) return string.format("%.1f s", v / 10) end, brOn)
+    MakeCheckbox(pg, "Show pull timers", brHold,
+        function() return br().clock end, function(v) br().clock = v end, brOn)
 
     local sLook = MakeSection(pg, nil, "LOOK", 2)
     -- (No Fill choice: bars drain, full stop -- Alex.)
@@ -1637,6 +1662,492 @@ PAGE_BODY.camping = function()
         function(v) return ("%d%%"):format(v) end, on)
 end
 
+-- Food (Quality of Life): the food bar (FoodBar.lua).
+PAGE_BODY.food = function()
+    local pg = pages.food.__content
+    local o = function() return ns.db.foodBar end
+    local on = function() return o().enabled ~= false end
+    local t = MakeTitle(pg, "Food")
+    local sB = MakeSection(pg, t, "BARS")
+    local rOn = MakeCheckbox(pg, "Show the food bar", sB, on, function(v) o().enabled = v end)
+    MakeStepper(pg, "Icon size", rOn, ns.FoodBar.SIZE_MIN, ns.FoodBar.SIZE_MAX,
+        function() return ns.FoodBar.Size() end, function(v) o().size = v end,
+        function(v) return v .. " px" end, on)
+end
+
+-- Trinkets (Quality of Life): the trinket rack (TrinketRack.lua).
+PAGE_BODY.trinkets = function()
+    local pg = pages.trinkets.__content
+    local o = function() return ns.db.trinketRack end
+    local on = function() return o().enabled ~= false end
+    local t = MakeTitle(pg, "Trinkets")
+    local sB = MakeSection(pg, t, "RACK")
+    local rOn = MakeCheckbox(pg, "Show the trinket rack", sB, on, function(v) o().enabled = v end)
+    MakeStepper(pg, "Icon size", rOn, ns.TrinketRack.SIZE_MIN, ns.TrinketRack.SIZE_MAX,
+        function() return ns.TrinketRack.Size() end, function(v) o().size = v end,
+        function(v) return v .. " px" end, on)
+end
+
+-- Raid Checklist (Quality of Life): what to bring (RaidChecklist.lua). One
+-- line per item, similar items together: its icon and name, what you carry
+-- (green: enough, red: short), the quantity to bring (type it, or the mouse
+-- wheel: 1, shift 10) and Remove. Added by name, ID or link, a shift-click
+-- while the page is open, or an item dropped on the Add row.
+local RAID_H = 30
+PAGE_BODY.raid = function()
+    local pg = pages.raid.__content
+    local RC = ns.RaidChecklist
+    local o = function() return ns.db.raidChecklist end
+    local on = function() return o().enabled ~= false end
+    local t = MakeTitle(pg, "Raid Checklist")
+    local sB = MakeSection(pg, t, "BAR")
+    local rOn = MakeCheckbox(pg, "Show the raid bar", sB, on, function(v) o().enabled = v end)
+    local rSize = MakeStepper(pg, "Icon size", rOn, RC.SIZE_MIN, RC.SIZE_MAX,
+        function() return RC.Size() end, function(v) o().size = v end,
+        function(v) return v .. " px" end, on)
+
+    local sL = MakeSection(pg, rSize, "CHECKLIST", "wide")
+    local sum = MakeRow(pg, sL)
+    Register(pg, { Update = function()
+        local okN, n = RC.Ready()
+        if n == 0 then
+            sum.label:SetText("Nothing on the list yet")
+            sum.label:SetTextColor(T.TEXT_MUTE[1], T.TEXT_MUTE[2], T.TEXT_MUTE[3], 1)
+        else
+            local c = okN == n and RC.GREEN or RC.RED
+            sum.label:SetText(("Ready: %d of %d"):format(okN, n))
+            sum.label:SetTextColor(c[1], c[2], c[3], 1)
+        end
+    end })
+    O.raidSummary = sum                                  -- test seam
+
+    local list = MakeRow(pg, sum, RAID_H)
+    list.label:SetText("")
+    list.lines = {}
+    local function Commit(ln)
+        if not ln.id then return end
+        if not RC.SetNeed(ln.id, ln.need:GetText()) then
+            ln.need:SetText(tostring(ln.needV or 1))       -- not a number: put it back
+        end
+    end
+    -- Drag a line to rearrange (Alex): the gap under the cursor gets an
+    -- accent line, the line lands there on release.
+    list.marker = T.SolidTex(list, "OVERLAY", 1, 1, 1, 1)
+    T.Paint({ tex = list.marker, a = 1 })
+    list.marker:SetHeight(2)
+    list.marker:Hide()
+    function list:Gap()                                  -- 0..n: drop above line gap+1
+        local top, n = self:GetTop(), self.count or 0
+        if not top or n == 0 then return nil end
+        local _, y = GetCursorPosition()
+        y = y / self:GetEffectiveScale()
+        return math.max(0, math.min(n, math.floor((top - y) / RAID_H + 0.5)))
+    end
+    local function Target(from, gap)                     -- the gap as a Move position
+        if not (from and gap) or gap == from - 1 or gap == from then return nil end
+        return gap < from and gap + 1 or gap
+    end
+    function list:Track()
+        local g = self:Gap()
+        local show = self.dragging and Target(self.dragging.index, g) ~= nil
+        self.marker:SetShown(show and true or false)
+        if show then
+            self.marker:ClearAllPoints()
+            self.marker:SetPoint("TOPLEFT", self, "TOPLEFT", T.RAIL_W + 8, -g * RAID_H + 1)
+            self.marker:SetPoint("RIGHT", self, "RIGHT", -8, 0)
+        end
+    end
+    function list:BeginDrag(ln)
+        if self.enabledState == false or not ln.id then return end
+        self.dragging = ln
+        ln:SetAlpha(0.4)
+        self:SetScript("OnUpdate", function(l) l:Track() end)
+        self:Track()
+    end
+    function list:EndDrag()
+        local ln = self.dragging
+        if not ln then return end
+        self.dragging = nil
+        self:SetScript("OnUpdate", nil)
+        self.marker:Hide()
+        ln:SetAlpha(1)
+        local to = Target(ln.index, self:Gap())
+        if to and RC.Move(ln.id, to) then RefreshAll() end
+    end
+    function list:Relayout()
+        local items = RC.Status()
+        local live = self.enabledState ~= false
+        for i, e in ipairs(items) do
+            local ln = self.lines[i]
+            if not ln then
+                ln = CreateFrame("Frame", nil, self)
+                ln:SetHeight(RAID_H)
+                ln:EnableMouse(true)
+                ln:RegisterForDrag("LeftButton")
+                ln:SetScript("OnDragStart", function() list:BeginDrag(ln) end)
+                ln:SetScript("OnDragStop", function() list:EndDrag() end)
+                ln.icon = ln:CreateTexture(nil, "ARTWORK")
+                ln.icon:SetSize(22, 22)
+                ln.icon:SetPoint("LEFT", ln, "LEFT", T.RAIL_W + 14, 0)
+                ln.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                ln.text = T.MakeText(ln, 14, T.TEXT)
+                ln.text:SetPoint("LEFT", ln.icon, "RIGHT", 8, 0)
+                ln.text:SetWordWrap(false)
+                ln.remove = T.MakeButton(ln)
+                ln.remove:SetSize(84, 22)
+                ln.remove:SetPoint("RIGHT", ln, "RIGHT", -12, 0)
+                ln.remove:SetText("Remove")
+                ln.remove:SetScript("OnClick", function(b)
+                    if b.enabledState == false or not ln.id then return end
+                    RC.Remove(ln.id)
+                    RefreshAll()
+                end)
+                ln.need = T.MakeEditBox(ln, 56)
+                ln.need:SetPoint("RIGHT", ln.remove, "LEFT", -12, 0)
+                ln.need:SetJustifyH("CENTER")
+                ln.need:SetMaxLetters(4)
+                ln.need:SetScript("OnEnterPressed", function(eb) Commit(ln); eb:ClearFocus() end)
+                ln.need:SetScript("OnEditFocusLost", function() Commit(ln) end)
+                ln.need:EnableMouseWheel(true)
+                ln.need:SetScript("OnMouseWheel", function(_, delta)
+                    if not ln.id or list.enabledState == false then return end
+                    local step = (IsShiftKeyDown and IsShiftKeyDown()) and 10 or 1
+                    RC.SetNeed(ln.id, (ln.needV or 1) + (delta > 0 and step or -step))
+                end)
+                ln.needLabel = T.MakeText(ln, 13, T.TEXT_MUTE)
+                ln.needLabel:SetPoint("RIGHT", ln.need, "LEFT", -6, 0)
+                ln.needLabel:SetText("Bring")
+                ln.have = T.MakeText(ln, 14, T.TEXT)
+                ln.have:SetPoint("RIGHT", ln.needLabel, "LEFT", -24, 0)
+                ln.have:SetJustifyH("RIGHT")
+                ln.text:SetPoint("RIGHT", ln.have, "LEFT", -12, 0)
+                self.lines[i] = ln
+            end
+            ln.id, ln.needV, ln.haveV, ln.index = e.id, e.need, e.have, i
+            local okI, tex = false, nil
+            if C_Item and C_Item.GetItemIconByID then okI, tex = pcall(C_Item.GetItemIconByID, e.id) end
+            ln.icon:SetTexture(okI and tex or 134400)
+            ln.text:SetText(e.name or ("Item " .. e.id))
+            ln.have:SetText(("Have %d"):format(e.have))
+            local c = e.ok and RC.GREEN or RC.RED
+            ln.have:SetTextColor(c[1], c[2], c[3], 1)
+            if not (ln.need.HasFocus and ln.need:HasFocus()) then ln.need:SetText(tostring(e.need)) end
+            local tc = live and T.TEXT or T.TEXT_MUTE
+            ln.text:SetTextColor(tc[1], tc[2], tc[3], 1)
+            ln.icon:SetDesaturated(not live)
+            ln.remove:SetEnabledState(live)
+            ln.need:SetEnabled(live)
+            ln.need:SetAlpha(live and 1 or 0.45)
+            ln:ClearAllPoints()
+            ln:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -(i - 1) * RAID_H)
+            ln:SetPoint("RIGHT", self, "RIGHT", 0, 0)
+            ln:Show()
+        end
+        for i = #items + 1, #self.lines do self.lines[i]:Hide(); self.lines[i].id = nil end
+        self.count = #items
+        self:SetHeight(math.max(1, #items) * RAID_H)
+        self.label:SetText(#items == 0 and "Add an item below" or "")
+        -- the page must be tall enough to scroll to the last line
+        pg:SetHeight(math.max(900, 330 + #items * RAID_H + 120))
+    end
+    list:Relayout()
+    list.SetEnabledState = function(self, e)
+        self.enabledState = e and true or false
+        self:Relayout()
+    end
+    list.Update = function(self) self:Relayout() end
+    list.__kind = "list"
+    Register(pg, list)
+    O.raidList = list                                    -- test seam
+
+    local addRow = MakeRow(pg, list)
+    addRow.label:SetText("Add item (name, ID, or shift-click one):")
+    local addBtn = T.MakeButton(addRow)
+    addBtn:SetSize(64, 24)
+    addBtn:SetPoint("RIGHT", addRow, "RIGHT", -12, 0)
+    addBtn:SetText("Add")
+    local eb = T.MakeEditBox(addRow, 220)
+    eb:SetPoint("RIGHT", addBtn, "LEFT", -8, 0)
+    addRow:SetControl(eb)
+    local function Add()
+        if eb.enabledState == false then return end
+        local text = eb:GetText()
+        if text:match("^%s*$") then return end
+        local id, why = RC.Add(text)
+        eb:SetText("")
+        eb:ClearFocus()
+        if not id then
+            if why == "listed" then
+                ns.Print("that item is already on the raid checklist")
+            else
+                ns.Print(("no item found for \"%s\" -- a name only works for an item in your bags or seen this session; try its ID or shift-click it"):format(text))
+            end
+        end
+        RefreshAll()
+    end
+    eb:SetScript("OnEnterPressed", Add)
+    addBtn:SetScript("OnClick", Add)
+    -- an item dragged from the bags and dropped here
+    local function Drop()
+        if eb.enabledState ~= false and RC.FromCursor() then RefreshAll() end
+    end
+    eb:SetScript("OnReceiveDrag", Drop)
+    addRow:SetScript("OnReceiveDrag", Drop)
+    addRow:SetScript("OnMouseUp", Drop)
+    eb.SetEnabledState = function(self, e)
+        self.enabledState = e and true or false
+        self:SetEnabled(self.enabledState)
+        self:SetAlpha(e and 1 or 0.45)
+        addBtn:SetEnabledState(self.enabledState)
+        addRow:SetLabelEnabled(e)
+    end
+    eb.Update = function() end
+    eb.__kind = "edit"
+    Register(pg, eb)
+    O.raidAdd, O.raidAddButton = eb, addBtn              -- test seams
+
+    RC.pageShown = function() return panel ~= nil and panel:IsShown() and activePage == "raid" end
+    RC.OnChange = function() if RC.pageShown() then Refresh() end end
+    RC.Hook()
+end
+
+-- Combat Consumes (Quality of Life): a bar of items he picks for a fight
+-- (CombatConsumes.lua; Alex, 2026-12-09). One line per item: its icon, name,
+-- what you carry, Remove; drag a line to rearrange. Added as on the raid
+-- checklist page. The bar's countdown text has its own size.
+PAGE_BODY.consumes = function()
+    local pg = pages.consumes.__content
+    local CC = ns.CombatConsumes
+    local o = function() return ns.db.combatConsumes end
+    local on = function() return o().enabled ~= false end
+    local t = MakeTitle(pg, "Combat Consumes")
+    local sB = MakeSection(pg, t, "BAR")
+    local rOn = MakeCheckbox(pg, "Show the combat consumes bar", sB, on, function(v) o().enabled = v end)
+    local rSize = MakeStepper(pg, "Icon size", rOn, CC.SIZE_MIN, CC.SIZE_MAX,
+        function() return CC.Size() end, function(v) o().size = v end,
+        function(v) return v .. " px" end, on)
+    local rText = MakeStepper(pg, "Cooldown text size", rSize, CC.TEXT_MIN, CC.TEXT_MAX,
+        function() return CC.TextSize() end, function(v) o().textSize = v end,
+        function(v) return v .. " pt" end, on)
+    O.consumesTextRow = rText                            -- test seam
+    local rCount = MakeCheckbox(pg, "Show item counts", rText,
+        function() return CC.ShowCount() end, function(v) o().showCount = v end, on)
+    O.consumesCountRow = rCount                          -- test seam
+
+    local sL = MakeSection(pg, rCount, "ITEMS", "wide")
+    local list = MakeRow(pg, sL, RAID_H)
+    list.label:SetText("")
+    list.lines = {}
+    list.marker = T.SolidTex(list, "OVERLAY", 1, 1, 1, 1)
+    T.Paint({ tex = list.marker, a = 1 })
+    list.marker:SetHeight(2)
+    list.marker:Hide()
+    function list:Gap()
+        local top, n = self:GetTop(), self.count or 0
+        if not top or n == 0 then return nil end
+        local _, y = GetCursorPosition()
+        y = y / self:GetEffectiveScale()
+        return math.max(0, math.min(n, math.floor((top - y) / RAID_H + 0.5)))
+    end
+    local function Target(from, gap)
+        if not (from and gap) or gap == from - 1 or gap == from then return nil end
+        return gap < from and gap + 1 or gap
+    end
+    function list:Track()
+        local g = self:Gap()
+        local show = self.dragging and Target(self.dragging.index, g) ~= nil
+        self.marker:SetShown(show and true or false)
+        if show then
+            self.marker:ClearAllPoints()
+            self.marker:SetPoint("TOPLEFT", self, "TOPLEFT", T.RAIL_W + 8, -g * RAID_H + 1)
+            self.marker:SetPoint("RIGHT", self, "RIGHT", -8, 0)
+        end
+    end
+    function list:BeginDrag(ln)
+        if self.enabledState == false or not ln.id then return end
+        self.dragging = ln
+        ln:SetAlpha(0.4)
+        self:SetScript("OnUpdate", function(l) l:Track() end)
+        self:Track()
+    end
+    function list:EndDrag()
+        local ln = self.dragging
+        if not ln then return end
+        self.dragging = nil
+        self:SetScript("OnUpdate", nil)
+        self.marker:Hide()
+        ln:SetAlpha(1)
+        local to = Target(ln.index, self:Gap())
+        if to and CC.Move(ln.id, to) then RefreshAll() end
+    end
+    function list:Relayout()
+        local items = CC.Status()
+        local live = self.enabledState ~= false
+        for i, e in ipairs(items) do
+            local ln = self.lines[i]
+            if not ln then
+                ln = CreateFrame("Frame", nil, self)
+                ln:SetHeight(RAID_H)
+                ln:EnableMouse(true)
+                ln:RegisterForDrag("LeftButton")
+                ln:SetScript("OnDragStart", function() list:BeginDrag(ln) end)
+                ln:SetScript("OnDragStop", function() list:EndDrag() end)
+                ln.icon = ln:CreateTexture(nil, "ARTWORK")
+                ln.icon:SetSize(22, 22)
+                ln.icon:SetPoint("LEFT", ln, "LEFT", T.RAIL_W + 14, 0)
+                ln.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                ln.text = T.MakeText(ln, 14, T.TEXT)
+                ln.text:SetPoint("LEFT", ln.icon, "RIGHT", 8, 0)
+                ln.text:SetWordWrap(false)
+                ln.remove = T.MakeButton(ln)
+                ln.remove:SetSize(84, 22)
+                ln.remove:SetPoint("RIGHT", ln, "RIGHT", -12, 0)
+                ln.remove:SetText("Remove")
+                ln.remove:SetScript("OnClick", function(b)
+                    if b.enabledState == false or not ln.id then return end
+                    CC.Remove(ln.id)
+                    RefreshAll()
+                end)
+                ln.have = T.MakeText(ln, 14, T.TEXT_DIM)
+                ln.have:SetPoint("RIGHT", ln.remove, "LEFT", -24, 0)
+                ln.have:SetJustifyH("RIGHT")
+                ln.text:SetPoint("RIGHT", ln.have, "LEFT", -12, 0)
+                self.lines[i] = ln
+            end
+            ln.id, ln.index = e.id, i
+            local okI, tex = false, nil
+            if C_Item and C_Item.GetItemIconByID then okI, tex = pcall(C_Item.GetItemIconByID, e.id) end
+            ln.icon:SetTexture(okI and tex or 134400)
+            ln.text:SetText(e.name or ("Item " .. e.id))
+            ln.have:SetText(("Have %d"):format(e.have))
+            local tc = live and T.TEXT or T.TEXT_MUTE
+            ln.text:SetTextColor(tc[1], tc[2], tc[3], 1)
+            ln.icon:SetDesaturated(not live)
+            ln.remove:SetEnabledState(live)
+            ln:ClearAllPoints()
+            ln:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -(i - 1) * RAID_H)
+            ln:SetPoint("RIGHT", self, "RIGHT", 0, 0)
+            ln:Show()
+        end
+        for i = #items + 1, #self.lines do self.lines[i]:Hide(); self.lines[i].id = nil end
+        self.count = #items
+        self:SetHeight(math.max(1, #items) * RAID_H)
+        self.label:SetText(#items == 0 and "Add an item below" or "")
+        pg:SetHeight(math.max(900, 330 + #items * RAID_H + 120))
+    end
+    list:Relayout()
+    list.SetEnabledState = function(self, e)
+        self.enabledState = e and true or false
+        self:Relayout()
+    end
+    list.Update = function(self) self:Relayout() end
+    list.__kind = "list"
+    Register(pg, list)
+    O.consumesList = list                                -- test seam
+
+    local addRow = MakeRow(pg, list)
+    addRow.label:SetText("Add item (name, ID, or shift-click one):")
+    local addBtn = T.MakeButton(addRow)
+    addBtn:SetSize(64, 24)
+    addBtn:SetPoint("RIGHT", addRow, "RIGHT", -12, 0)
+    addBtn:SetText("Add")
+    local eb = T.MakeEditBox(addRow, 220)
+    eb:SetPoint("RIGHT", addBtn, "LEFT", -8, 0)
+    addRow:SetControl(eb)
+    local function Add()
+        if eb.enabledState == false then return end
+        local text = eb:GetText()
+        if text:match("^%s*$") then return end
+        local id, why = CC.Add(text)
+        eb:SetText("")
+        eb:ClearFocus()
+        if not id then
+            if why == "listed" then
+                ns.Print("that item is already on the combat consumes bar")
+            else
+                ns.Print(("no item found for \"%s\" -- a name only works for an item in your bags or seen this session; try its ID or shift-click it"):format(text))
+            end
+        end
+        RefreshAll()
+    end
+    eb:SetScript("OnEnterPressed", Add)
+    addBtn:SetScript("OnClick", Add)
+    local function Drop()
+        if eb.enabledState ~= false and CC.FromCursor() then RefreshAll() end
+    end
+    eb:SetScript("OnReceiveDrag", Drop)
+    addRow:SetScript("OnReceiveDrag", Drop)
+    addRow:SetScript("OnMouseUp", Drop)
+    eb.SetEnabledState = function(self, e)
+        self.enabledState = e and true or false
+        self:SetEnabled(self.enabledState)
+        self:SetAlpha(e and 1 or 0.45)
+        addBtn:SetEnabledState(self.enabledState)
+        addRow:SetLabelEnabled(e)
+    end
+    eb.Update = function() end
+    eb.__kind = "edit"
+    Register(pg, eb)
+    O.consumesAdd, O.consumesAddButton = eb, addBtn      -- test seams
+
+    CC.pageShown = function() return panel ~= nil and panel:IsShown() and activePage == "consumes" end
+    CC.OnChange = function() if CC.pageShown() then Refresh() end end
+    CC.Hook()
+end
+
+-- Raid Buffs/Debuffs (Quality of Life): the bar of buffs on you and debuffs
+-- on your target (RaidBuffs.lua; Alex, 2026-12-09). The bar's look and
+-- layout, then a check box per slot with its icon and name: buffs on the
+-- left, debuffs on the right.
+PAGE_BODY.buffs = function()
+    local pg = pages.buffs.__content
+    local RB = ns.RaidBuffs
+    local o = function() return ns.db.raidBuffs end
+    local on = function() return o().enabled ~= false end
+    local t = MakeTitle(pg, "Raid Buffs/Debuffs")
+    local sB = MakeSection(pg, t, "BAR")
+    local rOn = MakeCheckbox(pg, "Show the raid buffs/debuffs bar", sB, on, function(v) o().enabled = v end)
+    local rSize = MakeStepper(pg, "Icon size", rOn, RB.SIZE_MIN, RB.SIZE_MAX,
+        function() return RB.Size() end, function(v) o().size = v end,
+        function(v) return v .. " px" end, on)
+    local rText = MakeStepper(pg, "Time text size", rSize, RB.TEXT_MIN, RB.TEXT_MAX,
+        function() return RB.TextSize() end, function(v) o().textSize = v end,
+        function(v) return v .. " pt" end, on)
+    local rLay = MakeDropdown(pg, "Layout", rText,
+        { "horizontal", "vertical" }, { horizontal = "Horizontal", vertical = "Vertical" },
+        function() return RB.Vertical() and "vertical" or "horizontal" end, function(v) o().layout = v end, on)
+    local rPer = MakeStepper(pg, "Icons per row", rLay, RB.PER_MIN, RB.PER_MAX,
+        function() return RB.PerLine() end, function(v) o().perLine = v end, nil, on)
+    -- the stepper's label follows the layout: per row, or per column
+    Register(pg, { Update = function()
+        rPer.label:SetText(RB.Vertical() and "Icons per column" or "Icons per row")
+    end })
+    O.buffLayoutRow, O.buffPerRow = rLay, rPer           -- test seams
+
+    O.buffRows = {}
+    local function Slot(anchor, tr)
+        local key = tr.key
+        local row = MakeCheckbox(pg, tr.label, anchor,
+            function() return RB.IsOn(key) end, function(v) RB.SetOn(key, v) end, on)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(20, 20)
+        row.icon:SetPoint("LEFT", row, "LEFT", T.RAIL_W + 14, 0)
+        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row.icon:SetTexture(RB.Icon(tr))
+        row.label:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+        O.buffRows[key] = row                            -- test seam
+        return row
+    end
+    local prev = MakeSection(pg, rPer, "BUFFS ON YOU")
+    for _, tr in ipairs(RB.TRACK) do
+        if tr.unit == "player" then prev = Slot(prev, tr) end
+    end
+    prev = MakeSection(pg, nil, "DEBUFFS ON YOUR TARGET", 2)
+    for _, tr in ipairs(RB.TRACK) do
+        if tr.unit == "target" then prev = Slot(prev, tr) end
+    end
+end
+
 -- Auction (Quality of Life): the Snipe tab and its scan.
 PAGE_BODY.auction = function()
     -- One switch for all of it (Alex); the settings live on the AH tabs' strips
@@ -1656,6 +2167,78 @@ PAGE_BODY.trainer = function()
     MakeCheckbox(pg, "Enable unlearned spells in spellbook", sT,
         function() return ns.db.trainer.enabled ~= false end,
         function(v) ns.db.trainer.enabled = v end)
+end
+
+-- Rogue: the icons' look (one set for all) and a box per ability. A spell
+-- Blizzard's Cooldown Manager doesn't list can't show, so its row says so
+-- instead of the box doing nothing (never silently).
+PAGE_BODY.rogue = function()
+    local pg = pages.rogue.__content
+    local o = function() return ns.db.rogue end
+    local t = MakeTitle(pg, "Icons")
+    local sLook = MakeSection(pg, t, "ICONS")
+    local rZoom = MakeStepper(pg, "Zoom", sLook, 0, 40,
+        function() return tonumber(o().zoom) or 14 end, function(v) o().zoom = v end,
+        function(v) return v .. "%" end)
+    local rSize = MakeStepper(pg, "Duration size", rZoom, 8, 30,
+        function() return tonumber(o().textSize) or 14 end, function(v) o().textSize = v end,
+        function(v) return v .. " pt" end)
+    local rX = MakeStepper(pg, "Duration X", rSize, -40, 40,
+        function() return tonumber(o().textX) or 0 end, function(v) o().textX = v end,
+        function(v) return v .. " px" end)
+    local rY = MakeStepper(pg, "Duration Y", rX, -40, 40,
+        function() return tonumber(o().textY) or 0 end, function(v) o().textY = v end,
+        function(v) return v .. " px" end)
+
+    local rDec = MakeStepper(pg, "Decimals below", rY, 0, 30,
+        function() return ns.Rogue.DecimalsBelow() end, function(v) o().decimals = v end,
+        function(v) return v == 0 and "Off" or (v .. " s") end)
+    O.rogueDecimalsRow = rDec                                -- test seam
+
+    -- A size per ability (Alex, 2026-11-13), greyed while its box is off.
+    local sSize = MakeSection(pg, rDec, "SIZE")
+    local prev = sSize
+    for _, tr in ipairs(ns.Rogue.TRACKERS) do
+        local key = tr.key
+        prev = MakeStepper(pg, tr.label, prev, ns.Rogue.SIZE_MIN, ns.Rogue.SIZE_MAX,
+            function() return ns.Rogue.SizeOf(key) end,
+            function(v)
+                if type(o().size) ~= "table" then o().size = {} end
+                o().size[key] = v
+            end,
+            function(v) return v .. " px" end,
+            function() return ns.Rogue.Tracked(key) end)
+        O.rogueSizeRows = O.rogueSizeRows or {}
+        O.rogueSizeRows[key] = prev                          -- test seam
+    end
+
+    local groups = {
+        { "ON YOU", { "sliceAndDice", "ghostlyStrike", "bladeFlurry", "adrenalineRush", "eureka" } },
+        { "ON TARGET", { "cheapShot", "kidneyShot", "rupture", "garrote" } },
+        { "WEAPONS", { "mainHand", "offHand" } },
+    }
+    local by = {}
+    for _, tr in ipairs(ns.Rogue.TRACKERS) do by[tr.key] = tr end
+    local anchor
+    for gi, g in ipairs(groups) do
+        anchor = MakeSection(pg, gi > 1 and anchor or nil, g[1], gi == 1 and 2 or nil)
+        for _, key in ipairs(g[2]) do
+            local tr = by[key]
+            local row = MakeCheckbox(pg, tr.label, anchor,
+                function() return ns.Rogue.Tracked(key) end,
+                function(v) o().track = o().track or {}; o().track[key] = v and true or false end)
+            if not tr.slot then
+                -- after the box's own Update: the label says when Blizzard has no icon for it
+                Register(pg, { Update = function()
+                    local missing = ns.Rogue.IsRogue() and not ns.Rogue.found[key]
+                    row.label:SetText(missing and (tr.label .. "  (not in " .. ns.Rogue.ListName(tr) .. ")") or tr.label)
+                end })
+            end
+            O.rogueRows = O.rogueRows or {}
+            O.rogueRows[key] = row                           -- test seam
+            anchor = row
+        end
+    end
 end
 
 -- Chat (Quality of Life): the filter switch and the word set it reads.
@@ -1778,7 +2361,7 @@ end
 
 local function BuildPanel()
     if panel then return panel end
-    shell = T.MakeShell("SalusNovusOptions", PANEL_W, PANEL_H, SIDEBAR_W, HEADER_H, "SALUS NOVUS")
+    shell = T.MakeShell("SalusNovusOptions", PANEL_W, PanelHeight(), SIDEBAR_W, HEADER_H, "SALUS NOVUS")
     panel = shell.frame
     O.panel, O.shell = panel, shell
     panel:HookScript("OnHide", function()
@@ -1831,8 +2414,14 @@ local function BuildPanel()
     MakeTab("quests", "Quests")
     MakeTab("session", "Session")
     MakeTab("camping", "Camping")
+    MakeTab("food", "Food")
+    MakeTab("trinkets", "Trinkets")
+    MakeTab("raid", "Raid Checklist")
+    MakeTab("consumes", "Combat Consumes")
+    MakeTab("buffs", "Raid Buffs/Debuffs")
     MakeTab("auction", "Auction")
     MakeTab("trainer", "Trainer")
+    MakeTab("rogue", "Icons")
     MakeTab("bars", "Bars")
     MakeTab("queue", "Ability Queue")
     MakeTab("preview", "Ability Preview")

@@ -246,5 +246,6 @@ end
 function UI.Hide() if panel then panel:Hide() end end
 function UI.Shown() return panel ~= nil and panel:IsShown() end
 
-ns.Cancel.OnChange = function() UI.Refresh() end
-AU().AddView({ key = "cancel", label = "Cancel", show = UI.Show, hide = UI.Hide, shown = UI.Shown })
+ns.Cancel.OnChange = function() UI.Refresh() AU().Labels() end
+AU().AddView({ key = "cancel", label = "Cancel", show = UI.Show, hide = UI.Hide, shown = UI.Shown,
+               count = function() return C().Undercut() end })

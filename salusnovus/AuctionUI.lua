@@ -365,6 +365,19 @@ UI.views = { { key = "snipe", label = "Snipe", show = UI.Show, hide = UI.Hide, s
 UI.ORDER = { buy = 1, sell = 2, cancel = 3, invest = 4, snipe = 5 }
 UI.buttons = {}
 function UI.AddView(v) table.insert(UI.views, v) end
+--- The tab buttons' text: a view's `count` (Cancel's undercut) beside its
+-- label while the tabs are on; plain otherwise.
+function UI.Labels()
+    local on = A().Enabled()
+    for _, b in ipairs(UI.buttons) do
+        for _, v in ipairs(UI.views) do
+            if v.key == b.view then
+                local n = on and v.count and v.count()
+                b:SetText((type(n) == "number" and n > 0) and ("%s (%d)"):format(v.label, n) or v.label)
+            end
+        end
+    end
+end
 function UI.HideAll() for _, v in ipairs(UI.views) do v.hide() end end
 --- Scanning runs only while Snipe or Investing is showing (Alex).
 function UI.Gate()
@@ -436,6 +449,7 @@ local function Attach()
     end
     for i = 1, #views do UI.buttons[#UI.buttons + 1] = made[i] end      -- left to right
     UI.tabButton = tabButton
+    UI.Labels()
     local function Away() UI.HideAll() UI.Open(nil) end
     for _, tab in ipairs(ahf.Tabs or {}) do
         if tab.HookScript then
@@ -584,6 +598,7 @@ function UI.Apply()
     if on and #UI.buttons == 0 and A().IsOpen() then Attach() end   -- switched on with the AH open
     for _, b in ipairs(UI.buttons) do b:SetShown(on) end
     if #UI.buttons > 0 then UI.BlizzardTabs(not on) end
+    UI.Labels()
     if not on then
         UI.HideAll() Lit()
         -- a held quote is dropped: off, it cancelled Blizzard's own purchase (sweep 5)

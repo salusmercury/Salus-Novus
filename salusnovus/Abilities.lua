@@ -114,10 +114,9 @@ function A.MyRole()
     return nil
 end
 
---- nil -> everyone; "none" -> nobody; a set -> those roles.
-function A.RoleOK(key)
-    local e = A.Get(key)
-    local r = e and e.roles
+--- nil -> everyone; "none" -> nobody; a set -> those roles. Takes the
+-- stored value itself, so a reminder's roles read the same way.
+function A.RolesOK(r)
     if r == nil then return true end
     if r == "none" then return false end
     if type(r) == "table" then
@@ -126,6 +125,11 @@ function A.RoleOK(key)
         return r[mine] and true or false
     end
     return true
+end
+
+function A.RoleOK(key)
+    local e = A.Get(key)
+    return A.RolesOK(e and e.roles)
 end
 
 --- Is `role` in the ability's set (as the card's toggles read it)?

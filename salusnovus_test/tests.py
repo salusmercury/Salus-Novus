@@ -1854,7 +1854,7 @@ def _():
 DUNGEONS = [389, 3065, 2999, 36, 43, 33, 48, 34, 47, 90, 2998, 2959, 189, 129, 70,
             209, 349, 109, 230, 229, 329, 289, 42901, 42902, 42903,
             900001, 900002, 900003, 900004, 900005]
-RAIDS = [249, 409, 469, 309, 509, 531, 533]
+RAIDS = [249, 409, 469, 309, 509, 531, 533, 2981]
 EXCLUDED = [2875, 2784, 2720, 2921, 2832, 2856, 2791, 2789, 2804, 13, 29, 44, 269, 169, 3109, 3002, 429]
 
 
@@ -1915,7 +1915,7 @@ def _():
     eq(int(h.lua("return ns.Timers.EncounterID()")), int(h.lua("return ns.BossByName('ghamoo').encounterID")), "Simulate should use the first id")
 
 
-@test("visualizer sidebar: Dungeons lists 30 in level order with their level ranges, Raids 7; a raid boss flips the strip; the list scrolls", "roster")
+@test("visualizer sidebar: Dungeons lists 30 in level order with their level ranges, Raids 8 (Hyjal Summit, 2026-12-10); a raid boss flips the strip; the list scrolls", "roster")
 def _():
     h = fresh()
     open_vis(h)
@@ -1954,9 +1954,10 @@ def _():
     h.lua("ns.Data[999999] = { type = 'dungeon', level = 18, bosses = {} }")
     ok(h.lua("return (pcall(ns.Visualizer.Instances, 'dungeons'))"), "the instance sort threw on a nameless entry")
     h.lua("ns.Data[999999] = nil")
-    raids = [str(h.lua("return ns.Visualizer.Instances('raids')[%d].inst.name" % i)) for i in range(1, 8)]
-    eq(len(set(raids)), 7, "raid rows")
-    eq(str(h.lua("return tostring(ns.Visualizer.Instances('raids')[8])")), "nil", "more than 7 raids")
+    raids = [str(h.lua("return ns.Visualizer.Instances('raids')[%d].inst.name" % i)) for i in range(1, 9)]
+    eq(len(set(raids)), 8, "raid rows")
+    ok("Hyjal Summit" in raids, "Hyjal Summit listed")
+    eq(str(h.lua("return tostring(ns.Visualizer.Instances('raids')[9])")), "nil", "more than 8 raids")
     eq(int(h.lua("return #W.anchorCycles")), 0, "anchor cycle")
     # the mock computes no scroll ranges; the content overflowing the
     # viewport is what makes the real client show the slider
@@ -2147,7 +2148,7 @@ def _():
     open_options(h)
     ok(h.lua("return ns.Options.moduleSwitches.bossWarnings ~= nil"), "no module switch")
     ok(h.lua("return ns.Options.moduleSwitches.bossWarnings:GetChecked()"), "switch should start on")
-    eq(int(h.lua("local n = 0 for _ in pairs(ns.Options.moduleSwitches) do n = n + 1 end return n")), 2, "two module switches: Boss Warnings, Quality of Life; Global has none")
+    eq(int(h.lua("local n = 0 for _ in pairs(ns.Options.moduleSwitches) do n = n + 1 end return n")), 3, "three module switches: Boss Warnings, Quality of Life, Rogue; Global has none")
     ok(h.lua("return ns.Options.moduleSwitches.qol ~= nil and ns.Options.moduleSwitches.global == nil"), "Quality of Life needs a switch, Global must not")
     ok(h.lua("return ns.Options.launcher ~= nil and ns.Options.launcher.label:GetText() == 'BOSS VISUALIZER'"), "launcher row missing")   # nav labels are uppercase (Slab)
     ok(float(h.lua("return ns.Options.launcher:GetTop()")) < float(h.lua("return ns.Options.launcher:GetParent():GetTop()")) - 100, "launcher row not in the module list")
@@ -4729,7 +4730,8 @@ def _():
             for _, boss in ipairs(inst.bosses or {}) do
                 local seen = {}
                 for _, ability in ipairs(boss.abilities or {}) do
-                    local k = (ability.spellID or 0) .. ":" .. (ability.source or "")
+                    -- typed lists carry abilities with no spell id: those key by name
+                    local k = (ability.spellID or ("name=" .. tostring(ability.name))) .. ":" .. (ability.source or "")
                     if seen[k] then
                         report("ability_key", "Key " .. key .. "/" .. (boss.name or "?") .. " has duplicate " .. k)
                     end
@@ -8378,8 +8380,13 @@ def _():
     """)
     keys = str(keys).split(",")
     eq(keys[0], "global", "highest row is Global's: %r" % keys)
-    eq(keys[-1], "trainer", "lowest row is Quality of Life's last (Trainer): %r" % keys)
+    eq(keys[-1], "rogue", "lowest row is Rogue's Icons, the last section: %r" % keys)
+    ok(keys.index("trainer") < keys.index("rogue"), "Rogue sits below Quality of Life: %r" % keys)
     ok(keys.index("anchors") < keys.index("chat"), "Boss Warnings sits above Quality of Life: %r" % keys)
+    # (Alex's screenshot, 2026-11-29) every section open: the last row clears
+    # the foot rows and the line over them
+    gap = float(h.lua("return ns.Options.tabs.rogue:GetBottom() - ns.Options.wishlistLauncher:GetTop()"))
+    ok(gap >= 8 + 6, "Rogue's Icons runs into the Wishlist foot (gap %s)" % gap)
     eq(h.errors(), [], "errors")
 
 
@@ -12298,14 +12305,15 @@ def _():
     eq(h.errors(), [], "errors")
 
 
-@test("buy: a commodity buys from the cheapest up (your own listings left out), the quantity starting at the cheapest listing's; Buy then Confirm at the quote; an item buys its cheapest auction that isn't yours", "auction")
+@test("buy: a commodity buys from the cheapest up (your own listings left out), the quantity starting at 1 (Alex); Buy then Confirm at the quote; an item buys its cheapest auction that isn't yours", "auction")
 def _():
     h = fresh()
     h.lua(BUYMOCK)
     h.lua("ns.Buy.Select({ id = 14047, key = { itemID = 14047, itemLevel = 0, itemSuffix = 0 } })")
     eq(str(h.lua("return __calls[#__calls]")), "search:14047", "looked up")
     h.lua("W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047)")
-    ok(h.lua("return ns.Buy.sel.levels[1].unit == 300 and ns.Buy.sel.qty == 10"), "your 2s 90c left out: 10 at 3s first")
+    ok(h.lua("return ns.Buy.sel.levels[1].unit == 300 and ns.Buy.sel.qty == 1"), "your 2s 90c left out: 3s first, one to start")
+    h.lua("ns.Buy.SetQty(10)")
     eq(int(h.lua("return ns.Buy.Cost(15)")), 10 * 300 + 5 * 320, "15 costs the 10 and 5 of the next")
     h.lua("ns.Buy.Buy()")
     eq(str(h.lua("return __calls[#__calls]")), "start:14047:10", "the purchase started")
@@ -12912,7 +12920,7 @@ def _():
     h.lua(drill)
     ok(h.lua("return SalusNovusBuy.back:IsShown()"), "drilled down")
     h.lua("SalusNovusBuy.rows[1]:Click('RightButton')")
-    ok(h.lua("return not SalusNovusBuy.back:IsShown() and ns.Buy.sel.qty == 10"), "a right-click on a listing: back, nothing bought or picked")
+    ok(h.lua("return not SalusNovusBuy.back:IsShown() and ns.Buy.sel.qty == 1"), "a right-click on a listing: back, nothing bought or picked")
     h.lua(drill)
     h.lua("SalusNovusBuy:GetScript('OnMouseUp')(SalusNovusBuy, 'RightButton')")
     ok(h.lua("return not SalusNovusBuy.back:IsShown()"), "on the panel: back")
@@ -14594,7 +14602,7 @@ def _():
     h.lua(BUYMOCK)
     h.lua("ns.Buy.Select({ id = 14047, key = { itemID = 14047, itemLevel = 0, itemSuffix = 0 } }); W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047)")
     h.lua("ns.Buy.Buy(); W.fireEvent('COMMODITY_PRICE_UPDATED', 300, 3000)")
-    eq(str(h.lua("return __calls[#__calls]")), "start:14047:10", "buy: purchase started")
+    eq(str(h.lua("return __calls[#__calls]")), "start:14047:1", "buy: purchase started (one, the default)")
     ok(h.lua("return ns.Auction.Owns('buy')"), "buy owns the purchase")
     h.lua("__n = #__calls; AuctionHouseFrame:Hide(); W.fireEvent('AUCTION_HOUSE_CLOSED')")
     eq(int(h.lua("local c = 0 for i = __n + 1, #__calls do if __calls[i] == 'cancel' then c = c + 1 end end return c")), 1,
@@ -15527,7 +15535,7 @@ def _():
     if s[0] or s[1] != "Item" or not s[2]: bad.append(("New B", s))
     # 3) Delete
     h = setup()
-    h.lua("SalusNovusBuy.listActions.Delete:Click()")
+    h.lua("SalusNovusBuy.listActions.Delete:Click(); SalusNovusBuy.listActions.Delete:Click()")   # two clicks delete (feat1)
     s = state(h)
     if s[0] or s[1] != "Item": bad.append(("Delete", s))
     # 4) Browse side button
@@ -16813,3 +16821,2698 @@ def _():
     eq(str(h.lua("return __calls[#__calls]")), "browse:cloth", "line 2 sent")
     ok(not h.lua("local r = ns.Buy.results[1] return r ~= nil and #r == 0"), "line 1 is not filed as found-nothing ('none')")
     eq(h.errors(), [], "errors")
+
+
+# ------------------------------------------------------------ feat1: rename a list, two-click Delete
+
+def feat1_lists(h):
+    buy_open(h)
+    h.lua("SalusNovusBuy.listActions.Import:Click(); local d = SalusNovusBuy.dialog; d.name:SetText('Mats'); d.text:SetText('Runecloth\\ncloth'); d.ok:Click()")
+    h.lua("SalusNovusBuy.listActions.New:Click(); local d = SalusNovusBuy.dialog; d.name:SetText('Raid'); d.ok:Click()")
+    h.lua("SalusNovusBuy.listButtons[1]:Click()")
+
+
+def feat1_names(h):
+    return [str(l["name"]) for l in h.lua("return SalusNovusDB.ahLists.lists").values()]
+
+
+@test("feat1 rename: Rename opens the name dialog filled in; Save renames in place (same lines, same spot, still picked); empty or unchanged does nothing", group="feat1")
+def _():
+    h = fresh()
+    feat1_lists(h)
+    eq(str(h.lua("return ns.Buy.Current().name")), "Mats", "Mats picked")
+    ok(h.lua("return SalusNovusBuy.listActions.Rename ~= nil and SalusNovusBuy.listActions.Rename:IsShown()"), "a Rename button beside the list actions")
+    eq(str(h.lua("return SalusNovusBuy.listActions.Rename:GetText()")), "Rename", "labeled Rename")
+    h.lua("SalusNovusBuy.listActions.Rename:Click()")
+    d = "SalusNovusBuy.dialog"
+    ok(h.lua("return %s:IsShown() and %s.name:IsShown() and not %s.text:IsShown()" % (d, d, d)), "the name dialog, no text box")
+    eq(str(h.lua("return %s.name:GetText()" % d)), "Mats", "the current name filled in")
+    eq(str(h.lua("return %s.title:GetText()" % d)), "Rename list", "titled")
+    # empty: nothing happens, the dialog stays
+    h.lua("%s.name:SetText('   '); %s.ok:Click()" % (d, d))
+    eq(feat1_names(h), ["Mats", "Raid"], "empty: no rename")
+    ok(h.lua("return %s:IsShown()" % d), "empty: the dialog stays (as New does)")
+    # unchanged: closes, nothing changes
+    h.lua("%s.name:SetText('Mats'); %s.ok:Click()" % (d, d))
+    eq(feat1_names(h), ["Mats", "Raid"], "unchanged: no rename")
+    ok(not h.lua("return %s:IsShown()" % d), "unchanged: the dialog closes")
+    # a real rename
+    h.lua("SalusNovusBuy.listActions.Rename:Click(); %s.name:SetText('  Cloth  '); %s.ok:Click()" % (d, d))
+    eq(feat1_names(h), ["Cloth", "Raid"], "renamed in place, trimmed, same position")
+    eq([str(x["name"]) for x in h.lua("return SalusNovusDB.ahLists.lists[1].items").values()], ["Runecloth", "cloth"], "same lines")
+    eq(int(h.lua("return SalusNovusDB.ahLists.current")), 1, "still picked")
+    eq(str(h.lua("return ns.Buy.mode")), "list", "still in the list")
+    ok("Cloth" in str(h.lua("return SalusNovusBuy.listButtons[1].text:GetText()")), "the list column shows the new name")
+    # a name another list has: allowed, as New allows it
+    h.lua("SalusNovusBuy.listActions.Rename:Click(); %s.name:SetText('Raid'); %s.ok:Click()" % (d, d))
+    eq(feat1_names(h), ["Raid", "Raid"], "a duplicate name follows New (allowed)")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat1 rename: no list picked -- Rename is disabled and opens nothing; New still opens an empty name", group="feat1")
+def _():
+    h = fresh()
+    buy_open(h)
+    h.lua("SalusNovusBuy.sideButtons[2]:Click()")
+    ok(h.lua("return SalusNovusBuy.listActions.Rename ~= nil and SalusNovusBuy.listActions.Rename.enabledState == false"), "disabled with no list")
+    h.lua("SalusNovusBuy.listActions.Rename:Click()")
+    ok(not h.lua("return SalusNovusBuy.dialog ~= nil and SalusNovusBuy.dialog:IsShown()"), "nothing opens")
+    h.lua("SalusNovusBuy.listActions.New:Click()")
+    eq(str(h.lua("return SalusNovusBuy.dialog.name:GetText()")), "", "New: empty name")
+    eq(str(h.lua("return SalusNovusBuy.dialog.ok:GetText()")), "Create", "New: Create")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat1 delete: the first click reads Sure? and deletes nothing; the second deletes", group="feat1")
+def _():
+    h = fresh()
+    feat1_lists(h)
+    dl = "SalusNovusBuy.listActions.Delete"
+    eq(str(h.lua("return %s:GetText()" % dl)), "Delete", "Delete at rest")
+    h.lua("%s:Click()" % dl)
+    eq(feat1_names(h), ["Mats", "Raid"], "one click deletes nothing")
+    eq(str(h.lua("return %s:GetText()" % dl)), "Sure?", "armed: Sure?")
+    ok(not h.lua("return SalusNovusBuy.dialog:IsShown()"), "no confirm popup")
+    h.lua("W.advance(1); %s:Click()" % dl)
+    eq(feat1_names(h), ["Raid"], "the second click deletes the picked list")
+    eq(str(h.lua("return %s:GetText()" % dl)), "Delete", "back to Delete")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat1 delete: Sure? lets go after ~3 s, on another list picked, on the tab hiding, and on the AH closing", group="feat1")
+def _():
+    dl = "SalusNovusBuy.listActions.Delete"
+    # 3 s
+    h = fresh()
+    feat1_lists(h)
+    h.lua("%s:Click(); W.advance(3.1)" % dl)
+    eq(str(h.lua("return %s:GetText()" % dl)), "Delete", "3 s: back to Delete")
+    h.lua("%s:Click()" % dl)
+    eq(feat1_names(h), ["Mats", "Raid"], "3 s: the next click only arms again")
+    # a re-arm keeps its own 3 s (the earlier arming's timer does not cut it short)
+    h.lua("SalusNovusBuy.listButtons[2]:Click(); W.advance(2); SalusNovusBuy.listButtons[1]:Click(); %s:Click(); W.advance(1.5)" % dl)
+    eq(str(h.lua("return %s:GetText()" % dl)), "Sure?", "re-armed: still Sure? when the old timer runs out")
+    h.lua("%s:Click()" % dl)
+    eq(feat1_names(h), ["Raid"], "armed then confirmed within 3 s")
+    # another list picked
+    h = fresh()
+    feat1_lists(h)
+    h.lua("%s:Click(); SalusNovusBuy.listButtons[2]:Click()" % dl)
+    eq(str(h.lua("return %s:GetText()" % dl)), "Delete", "another list: back to Delete")
+    h.lua("%s:Click()" % dl)
+    eq(feat1_names(h), ["Mats", "Raid"], "another list: the click only arms")
+    # the tab hides
+    h = fresh()
+    feat1_lists(h)
+    h.lua("%s:Click(); ns.AuctionUI.Show('sell'); ns.AuctionUI.Show('buy')" % dl)
+    eq(str(h.lua("return %s:GetText()" % dl)), "Delete", "tab hidden: back to Delete")
+    h.lua("%s:Click()" % dl)
+    eq(feat1_names(h), ["Mats", "Raid"], "tab hidden: the click only arms")
+    # the AH closes
+    h = fresh()
+    feat1_lists(h)
+    h.lua("%s:Click(); W.fireEvent('AUCTION_HOUSE_CLOSED')" % dl)
+    eq(str(h.lua("return %s:GetText()" % dl)), "Delete", "AH closed: back to Delete")
+    h.lua("%s:Click()" % dl)
+    eq(feat1_names(h), ["Mats", "Raid"], "AH closed: the click only arms")
+    eq(h.errors(), [], "errors")
+
+
+# ------------------------------------------------------------------- feat1
+
+@test("feat1 reminder roles: the form's Tank/Healer/DPS boxes save, reopen, and keep a reminder off other roles' anchors and /sn test", group="feat1")
+def _():
+    h = fresh()
+    open_vis(h)
+    h.lua("ns.Visualizer.ShowBoss(ns.Data[3065].bosses[3])")
+    # a new reminder: all three boxes ticked
+    h.lua("ns.Visualizer.OpenForm(9, 11130, 'Knock Away', nil)")
+    ok(h.lua("local r = ns.Visualizer.form.roles return r.tank:IsShown() and r.tank:GetChecked() and r.healer:GetChecked() and r.dps:GetChecked()"),
+       "a new reminder should open with every role ticked")
+    ok(h.lua("return ns.Visualizer.form.roles.tank.knob == nil"), "role boxes must be the square check boxes")
+    eq(str(h.lua("return ns.Visualizer.form.roles.dps.label:GetText()")), "DPS", "label")
+    # tank only, as clicked
+    h.lua("""
+        local f = ns.Visualizer.form
+        f.trigger = 'pull'; f.LayoutTrigger()
+        f.text:SetText('TANK ONLY')
+        f.roles.healer:Click(); f.roles.dps:Click()
+        f.save:Click()
+    """)
+    eq(str(h.lua("local l = ns.Reminders.For(3494) local r = l[#l] return r.text .. ':' .. tostring(r.roles.tank) .. tostring(r.roles.healer) .. tostring(r.roles.dps)")),
+       "TANK ONLY:truenilnil", "roles not stored")
+    # one left at every role stores nothing (as every older reminder)
+    h.lua("""
+        ns.Visualizer.OpenForm(9, 11130, 'Knock Away', nil)
+        local f = ns.Visualizer.form
+        f.trigger = 'pull'; f.LayoutTrigger()
+        f.text:SetText('EVERYONE')
+        f.save:Click()
+    """)
+    ok(h.lua("local l = ns.Reminders.For(3494) return l[#l].text == 'EVERYONE' and l[#l].roles == nil"), "a full set must store nil")
+    # reopening the tank one shows its boxes
+    h.lua("""
+        ns.Visualizer.Refresh()
+        for _, m in ipairs(ns.Visualizer._lanes[1].marks) do
+            if m:IsShown() and m.reminder and m.reminder.text == 'TANK ONLY' then m:GetScript('OnClick')(m) end
+        end
+    """)
+    ok(h.lua("local f = ns.Visualizer.form return f:IsShown() and f.editing and f.editing.text == 'TANK ONLY'"), "edit form not opened")
+    ok(h.lua("local r = ns.Visualizer.form.roles return r.tank:GetChecked() and not r.healer:GetChecked() and not r.dps:GetChecked()"),
+       "reopened boxes do not show the stored roles")
+    h.lua("ns.Visualizer.form.cancel:Click()")
+    h.lua("SalusNovusVisualizer:Hide()")
+    # a healer never sees it; the role-free one still shows
+    h.lua("W.role = 'HEALER'")
+    h.lua('W.fireEvent("ENCOUNTER_START", 3494, "Plunder", 1, 5, 3065)')
+    h.lua("W.advance(0.1)")
+    ok("TANK ONLY" not in fired(h), "a tank-only reminder showed to a healer: %r" % fired(h))
+    ok("EVERYONE" in fired(h), "a reminder with no roles must show to every role")
+    ok("TANK ONLY" not in shown_texts(h), "tank-only line on the healer's anchor")
+    h.lua('W.fireEvent("ENCOUNTER_END", 3494, "Plunder", 1, 5, 1)')
+    # nor in /sn test
+    h.lua('SlashCmdList["SALUSNOVUS"]("test plunder")')
+    h.lua("W.advance(0.1)")
+    ok("TANK ONLY" not in fired(h), "/sn test showed a tank-only reminder to a healer")
+    h.lua("W.advance(400)")
+    # the tank does see it
+    h.lua("W.role = 'TANK'")
+    h.lua('SlashCmdList["SALUSNOVUS"]("test plunder")')
+    h.lua("W.advance(0.1)")
+    ok("TANK ONLY" in shown_texts(h), "the tank's own reminder did not show")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat1 reminder roles: an older save's reminders (no roles) show for every role and open with every box ticked", group="feat1")
+def _():
+    h = Harness()
+    ok(not h.load_errors, "load errors")
+    h.login("SalusNovusDB = { options = { reminders = { enabled = true, list = { [3494] = { { id = 'old:1', encounterID = 3494, trigger = 'pull', text = 'OLD ONE', enabled = true } } } } } }")
+    h.lua(SHIPPED)
+    for role in ("TANK", "HEALER", "DAMAGER", "NONE"):
+        h.lua("W.role = '%s'" % role)
+        h.lua("wipe(ns.Reminders._fired)")
+        h.lua('W.fireEvent("ENCOUNTER_START", 3494, "Plunder", 1, 5, 3065)')
+        h.lua("W.advance(0.1)")
+        ok("OLD ONE" in fired(h) and "Plunder: stay off the ledge" in fired(h), "%s lost an older/shipped reminder: %r" % (role, fired(h)))
+        h.lua('W.fireEvent("ENCOUNTER_END", 3494, "Plunder", 1, 5, 1)')
+    open_vis(h)
+    h.lua("ns.Visualizer.ShowBoss(ns.Data[3065].bosses[3])")
+    h.lua("""
+        for _, m in ipairs(ns.Visualizer._lanes[1].marks) do
+            if m:IsShown() and m.reminder and m.reminder.id == 'old:1' then m:GetScript('OnClick')(m) end
+        end
+    """)
+    ok(h.lua("local r = ns.Visualizer.form.roles return r.tank:GetChecked() and r.healer:GetChecked() and r.dps:GetChecked()"),
+       "an older reminder must open with every role ticked")
+    h.lua("ns.Visualizer.form.save:Click()")
+    ok(h.lua("return ns.db.reminders.list[3494][1].roles == nil"), "re-saving an older reminder must not add roles")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat1 simulate pull: the header button closes the Visualizer and runs /sn test for the boss on show; refused in combat or a real pull", group="feat1")
+def _():
+    h = fresh()
+    h.lua("ns.ReminderAdd(3494, { trigger = 'pull', text = 'SIM PULL' })")
+    open_vis(h)
+    h.lua("ns.Visualizer.ShowBoss(ns.Data[3065].bosses[3])")
+    b = "SalusNovusVisualizer.simulate"
+    ok(h.lua("return %s:IsShown()" % b), "no Simulate pull button")
+    eq(str(h.lua("return %s.text:GetText()" % b)).lower(), "simulate pull", "label")
+    ok(h.lua("return %s:GetParent() == SalusNovusVisualizer.shell.header" % b), "button not in the header")
+    # in combat: refused, window stays
+    h.lua("W.inCombat = true")
+    h.lua("%s:Click()" % b)
+    ok(not h.lua("return ns.Timers.IsActive()"), "simulated in combat")
+    ok(h.lua("return SalusNovusVisualizer:IsShown()"), "window closed on a refused click")
+    h.lua("W.inCombat = false")
+    # between pulls: closes and simulates the shown boss, as /sn test does
+    h.lua("%s:Click()" % b)
+    ok(not h.lua("return SalusNovusVisualizer:IsShown()"), "Visualizer still open")
+    ok(h.lua("return ns.Timers.IsActive() and ns.Timers.EncounterID() == 3494"), "the shown boss was not simulated")
+    ok(h.lua("return ns.Timers.state.simulate ~= nil"), "not a simulation")
+    ok(any("simulating pull of Plunder" in p for p in h.printed()), "not the /sn test path: %r" % h.printed())
+    h.lua("W.advance(0.1)")
+    ok("SIM PULL" in fired(h), "pull reminder did not show in the simulation")
+    avg = float(h.lua("return ns.Data[3065].bosses[3].avgLength"))
+    h.lua("W.advance(%f)" % (avg + 1))
+    ok(not h.lua("return ns.Timers.IsActive()"), "simulation did not end at the average length")
+    # during a real pull: refused, the real fight is left alone
+    h.lua('W.fireEvent("ENCOUNTER_START", 3496, "Durgen Dirgehammer", 1, 5, 3065)')
+    h.lua("SalusNovusVisualizer:Show()")
+    h.lua("%s:Click()" % b)
+    ok(h.lua("return ns.Timers.EncounterID() == 3496 and ns.Timers.state.simulate == nil"), "a real pull was replaced by a simulation")
+    eq(h.errors(), [], "errors")
+
+
+# ------------------------------------------------------------ feat1: pull clock
+
+PULL_CLOCK_BOX = """
+    __clockBox = nil
+    for _, w in ipairs(ns.Options.widgets) do
+        if w.__kind == 'check' and w.__outer == ns.Options.pages.bars and w:GetParent().label:GetText() == 'Show pull timers' then __clockBox = w end
+    end
+"""
+
+
+def pull_clock_text(h):
+    return h.lua("local c = SalusNovusBars.clock return c and c:IsShown() and c:GetText() or nil")
+
+
+@test("feat1 pull clock: the Bars page box 'Show pull timers' (on by default) shows an m:ss clock that counts from the pull and goes at the end", group="feat1")
+def _():
+    h = fresh()
+    open_options(h)
+    h.lua("ns.Options.SelectPage('bars')")
+    h.lua(PULL_CLOCK_BOX)
+    ok(h.lua("return __clockBox ~= nil"), "no 'Show pull timers' box on the Bars page")
+    ok(h.lua("return __clockBox:GetChecked()"), "box not ticked on a fresh install")
+    h.lua("__clockBox:Click()")
+    ok(h.lua("return ns.db.bars.clock == false"), "unticking did not write")
+    h.lua("__clockBox:Click()")
+    ok(h.lua("return ns.db.bars.clock == true"), "the box did not write")
+    h.lua("SalusNovusOptions:Hide()")
+    h.lua('W.fireEvent("ENCOUNTER_START", 3494, "Plunder", 1, 5, 3065)')
+    eq(str(pull_clock_text(h)), "0:00", "clock at the pull")
+    h.lua("W.advance(42.05)")
+    eq(str(pull_clock_text(h)), "0:42", "clock 42 s in")
+    h.lua("W.advance(19)")
+    eq(str(pull_clock_text(h)), "1:01", "clock past a minute")
+    ok(h.lua("return SalusNovusBars:IsShown()"), "anchor hidden mid-fight with the clock on")
+    h.lua('W.fireEvent("ENCOUNTER_END", 3494, "Plunder", 1, 5, 1)')
+    eq(pull_clock_text(h), None, "clock still shown after the fight")
+    ok(not h.lua("return SalusNovusBars:IsShown()"), "anchor still up after the fight")
+    ok(h.lua("return ns.Bars.state.clock == nil"), "clock ticker kept running after the fight")
+    # a pull with no bar data still gets its clock
+    h.lua('W.fireEvent("ENCOUNTER_START", 999999, "Nobody", 1, 5, 1); W.advance(5.05)')
+    eq(str(pull_clock_text(h)), "0:05", "no clock on a boss without bars")
+    ok(h.lua("return SalusNovusBars:IsShown()"), "anchor hidden for the clock-only pull")
+    h.lua('W.fireEvent("ENCOUNTER_END", 999999, "Nobody", 1, 5, 1)')
+    eq(pull_clock_text(h), None, "clock left after the unknown boss")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat1 pull clock: on for an older save without the key; off shows nothing and leaves the bars as they were", group="feat1")
+def _():
+    h = Harness()
+    h.login("SalusNovusDB = { options = { bars = { max = 3 } } }")
+    open_options(h)
+    h.lua("ns.Options.SelectPage('bars')")
+    h.lua(PULL_CLOCK_BOX)
+    ok(h.lua("return __clockBox ~= nil and __clockBox:GetChecked()"), "older save: box missing or unticked")
+    h.lua("SalusNovusOptions:Hide()")
+    h.lua("ns.db.bars.clock = false; ns.ApplyAll()")
+    h.lua('W.fireEvent("ENCOUNTER_START", 3494, "Plunder", 1, 5, 3065); W.advance(3.05)')
+    eq(pull_clock_text(h), None, "clock shown while off")
+    ok(h.lua("return ns.Bars.state.clock == nil"), "a clock ticker runs while off")
+    off = h.lua("local w, hh = SalusNovusBars:GetSize() local p, _, rp, x, y = ns.Bars._bars[1]:GetPoint() return string.format('%s %s %s %s %s %s', w, hh, p, rp, x, y)")
+    h.lua('W.fireEvent("ENCOUNTER_END", 3494, "Plunder", 1, 5, 1)')
+    # on: the same bars in the same places
+    h.lua("ns.db.bars.clock = true; ns.ApplyAll()")
+    h.lua('W.fireEvent("ENCOUNTER_START", 3494, "Plunder", 1, 5, 3065); W.advance(3.05)')
+    eq(str(pull_clock_text(h)), "0:03", "clock when on")
+    on = h.lua("local w, hh = SalusNovusBars:GetSize() local p, _, rp, x, y = ns.Bars._bars[1]:GetPoint() return string.format('%s %s %s %s %s %s', w, hh, p, rp, x, y)")
+    eq(str(on), str(off), "the clock moved the bars")
+    h.lua('W.fireEvent("ENCOUNTER_END", 3494, "Plunder", 1, 5, 1)')
+    # off again, an unknown boss: nothing on screen, as before
+    h.lua("ns.db.bars.clock = false; ns.ApplyAll()")
+    h.lua('W.fireEvent("ENCOUNTER_START", 999999, "Nobody", 1, 5, 1); W.advance(1)')
+    ok(not h.lua("return SalusNovusBars:IsShown()"), "off: the anchor shows for a boss with no bars")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat1 pull clock: /sn test runs the clock and it goes when the simulation ends", group="feat1")
+def _():
+    h = fresh()
+    h.lua(SHIPPED)
+    h.lua("ns.db.bars.clock = true; ns.ApplyAll()")
+    h.lua('SlashCmdList["SALUSNOVUS"]("test plunder")')
+    h.lua("W.advance(12.05)")
+    eq(str(pull_clock_text(h)), "0:12", "no clock in the simulated pull")
+    avg = float(h.lua("return ns.Data[3065].bosses[3].avgLength"))
+    h.lua("W.advance(%f)" % avg)
+    ok(not h.lua("return ns.Timers.IsActive()"), "simulation did not end")
+    eq(pull_clock_text(h), None, "clock outlived the simulation")
+    ok(h.lua("return ns.Bars.state.clock == nil"), "clock ticker outlived the simulation")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat1 pull clock: the Bars preview shows a running clock while ticked and stops it when closed", group="feat1")
+def _():
+    h = fresh()
+    open_options(h)
+    h.lua("ns.Options.SelectPage('bars')")
+    ok(h.lua("return ns.Bars.state.preview ~= nil"), "preview not running")
+    eq(str(pull_clock_text(h)), "0:42", "preview clock missing while ticked (the default)")
+    h.lua("W.advance(3.05)")
+    eq(str(pull_clock_text(h)), "0:45", "preview clock does not run")
+    h.lua(PULL_CLOCK_BOX)
+    h.lua("__clockBox:Click()")
+    eq(pull_clock_text(h), None, "preview clock stays after unticking")
+    h.lua("__clockBox:Click()")
+    ok(pull_clock_text(h) is not None, "preview clock missing after ticking again")
+    h.lua("SalusNovusOptions:Hide(); W.advance(1)")
+    ok(h.lua("return ns.Bars.state.preview == nil"), "preview still running")
+    ok(h.lua("return ns.Bars.state.clock == nil"), "preview clock ticker kept running")
+    eq(pull_clock_text(h), None, "clock left on the idle anchor")
+    eq(h.errors(), [], "errors")
+
+
+PREVIEW_CLOCK_FITS = """
+    local stage, f, c = ns.Bars.state.preview, SalusNovusBars, SalusNovusBars.clock
+    if not (c:IsShown()) then return 'clock hidden' end
+    local sh, s, fh = stage:GetHeight(), f:GetScale(), f:GetHeight()
+    local p, rel, rp, x, y = f:GetPoint()
+    if p ~= 'CENTER' or rel ~= stage or rp ~= 'CENTER' then return 'frame not centered on the stage' end
+    local ch = 3 + c:GetStringHeight()
+    local top, bottom = y + fh / 2, y - fh / 2
+    local cp = c:GetPoint()
+    if cp == 'TOP' then bottom = bottom - ch else top = top + ch end
+    if top * s > sh / 2 + 0.01 or bottom * s < -sh / 2 - 0.01 then
+        return string.format('clipped: %.1f..%.1f on a %d stage', bottom * s, top * s, sh)
+    end
+    return 'ok'
+"""
+
+
+@test("feat1 pull clock: the preview clock stays inside the clipped stage at 4, 5 and 8 bars, tall bars, both directions", group="feat1")
+def _():
+    h = fresh()
+    open_options(h)
+    h.lua("ns.Options.SelectPage('bars')")
+    h.lua(PULL_CLOCK_BOX)
+    for direction in ("up", "down"):
+        for mx, ht, fs in ((4, 18, 11), (5, 18, 11), (8, 18, 11), (3, 30, 20)):
+            h.lua("ns.db.bars.direction = '%s'; ns.db.bars.max = %d; ns.db.bars.height = %d; ns.db.bars.fontSize = %d; ns.ApplyAll()" % (direction, mx, ht, fs))
+            eq(str(h.lua(PREVIEW_CLOCK_FITS)), "ok", "%s, %d bars, %d px, %d pt" % (direction, mx, ht, fs))
+    # unticked: the stack alone, centered as before
+    h.lua("__clockBox:Click()")
+    h.lua("ns.db.bars.direction = 'up'; ns.db.bars.max = 4; ns.db.bars.height = 18; ns.db.bars.fontSize = 11; ns.ApplyAll()")
+    eq(str(h.lua("local _, _, _, x, y = SalusNovusBars:GetPoint() return x .. ' ' .. y .. ' ' .. SalusNovusBars:GetScale()")), "0 0 1", "unticked preview moved")
+    eq(h.errors(), [], "errors")
+
+
+# ---------------------------------------------------------------- feat1: undercut count on the Cancel tab
+
+CANCEL_TAB = "for _, b in ipairs(ns.AuctionUI.buttons) do if b.view == 'cancel' then return b:GetText() end end"
+
+
+def feat1_open_checked(h):
+    """The opening's scan runs, finishes, then the open check asks and every item lands."""
+    h.lua("W.advance(1.1)")                                   # the opening's scan starts
+    h.lua("__full = true; W.fireEvent('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')")
+    h.lua("W.advance(1.1)")
+    h.lua("W.fireEvent('OWNED_AUCTIONS_UPDATED')")
+    h.lua("W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047)")
+    h.lua("W.fireEvent('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 4500, itemLevel = 20, itemSuffix = 0 })")
+    h.lua("W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 2592)")
+
+
+@test("feat1 cancel count: on opening the AH, after its scan, your auctions are checked and the Cancel tab reads 'Cancel (1)' before it's clicked", group="feat1")
+def _():
+    h = fresh()
+    h.lua(CANCELMOCK)
+    eq(str(h.lua(CANCEL_TAB)), "Cancel", "plain before any check")
+    h.lua("W.advance(1.1)")
+    ok("browse:" in [str(x) for x in h.lua("return __calls").values()], "the opening's scan started")
+    h.lua("W.advance(1.0)")
+    ok("owned" not in [str(x) for x in h.lua("return __calls").values()], "nothing asked while the scan runs")
+    h.lua("__full = true; W.fireEvent('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')")
+    ok(not h.lua("return ns.Auction.scan.running"), "scan finished")
+    h.lua("W.advance(1.1)")
+    eq(str(h.lua("return __calls[#__calls]")), "owned", "then your auctions are asked for")
+    h.lua("W.fireEvent('OWNED_AUCTIONS_UPDATED')")
+    eq(str(h.lua("return __calls[#__calls]")), "search:14047", "checked with the tab's own machinery")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel", "plain until a check lands")
+    h.lua("W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047)")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel (1)", "the count as checks land")
+    h.lua("W.fireEvent('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 4500, itemLevel = 20, itemSuffix = 0 })")
+    h.lua("W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 2592)")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel (1)", "one undercut")
+    ok(not h.lua("return SalusNovusCancel and SalusNovusCancel:IsShown()"), "the tab itself was never opened")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat1 cancel count: a cancel drops the count back to plain 'Cancel'; closing the AH does too", group="feat1")
+def _():
+    h = fresh()
+    h.lua(CANCELMOCK)
+    feat1_open_checked(h)
+    eq(str(h.lua(CANCEL_TAB)), "Cancel (1)", "one undercut")
+    h.lua("for _, b in ipairs(ns.AuctionUI.buttons) do if b.view == 'cancel' then b:Click() end end")
+    ok(h.lua("return SalusNovusCancel:IsShown()"), "the tab opens on a click")
+    h.lua("W.fireEvent('OWNED_AUCTIONS_UPDATED'); W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047)")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel (1)", "re-checked")
+    h.lua("SalusNovusCancel.next:Click()")
+    eq(str(h.lua("return __calls[#__calls]")), "cancelauc:11", "the undercut one cancelled")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel", "none undercut now: plain")
+    # a fresh count, then the AH closes
+    h.lua("ns.Cancel.gone = {}; ns.Cancel.Query(); W.fireEvent('OWNED_AUCTIONS_UPDATED'); W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047)")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel (1)", "counted again")
+    h.lua("AuctionHouseFrame:Hide(); W.fireEvent('AUCTION_HOUSE_CLOSED')")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel", "closed: last visit's count isn't shown")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat1 cancel count: auction tabs off in Settings restores the plain label, stops the checks, and an opening with them off checks nothing", group="feat1")
+def _():
+    h = fresh()
+    h.lua(CANCELMOCK)
+    h.lua("W.advance(1.1); __full = true; W.fireEvent('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED'); W.advance(1.1)")
+    h.lua("W.fireEvent('OWNED_AUCTIONS_UPDATED'); W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047)")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel (1)", "counted, one check still to go")
+    eq(str(h.lua("return __calls[#__calls]")), "search:4500", "the next check out")
+    h.lua("ns.db.auction.enabled = false; ns.ApplyAll()")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel", "off: the plain label")
+    h.lua("__n = #__calls; W.fireEvent('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 4500, itemLevel = 20, itemSuffix = 0 }); W.advance(5)")
+    ok(h.lua("return #__calls == __n"), "off: no more checks sent")
+    eq(str(h.lua("return ns.Cancel.run.state")), "idle", "the run ended")
+    # an opening with the tabs off: nothing asked, label plain
+    h.lua("AuctionHouseFrame:Hide(); W.fireEvent('AUCTION_HOUSE_CLOSED'); AuctionHouseFrame:Show(); W.fireEvent('AUCTION_HOUSE_SHOW')")
+    h.lua("__n = #__calls; W.advance(6)")
+    ok(h.lua("return #__calls == __n"), "off: the opening asks for nothing")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel", "still plain")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat1 cancel count: the default (nothing undercut) stays plain 'Cancel'; the open check gives way to a run the Cancel tab already has going", group="feat1")
+def _():
+    h = fresh()
+    h.lua(CANCELMOCK)
+    h.lua("__commodity[14047] = { { quantity = 10, unitPrice = 400 } }")
+    feat1_open_checked(h)
+    ok(h.lua("return ns.Cancel.run.state == 'idle' and #ns.Cancel.rows == 3"), "checked on opening")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel", "nothing undercut: plain")
+    names = [str(b) for b in h.lua("local o = {} for _, b in ipairs(ns.AuctionUI.buttons) do o[#o + 1] = b:GetText() end return o").values()]
+    eq(names, ["Buy", "Sell", "Cancel", "Investing", "Snipe"], "the other tabs untouched")
+    # a reopening with the Cancel tab mid-run: the open check doesn't restart it
+    h.lua("AuctionHouseFrame:Hide(); W.fireEvent('AUCTION_HOUSE_CLOSED'); AuctionHouseFrame:Show(); W.fireEvent('AUCTION_HOUSE_SHOW')")
+    h.lua("ns.AuctionUI.Open('cancel')")
+    h.lua("W.advance(1.1); __full = true; W.fireEvent('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')")
+    h.lua("__q = 0; local f = C_AuctionHouse.QueryOwnedAuctions; C_AuctionHouse.QueryOwnedAuctions = function() __q = __q + 1 f() end")
+    h.lua("W.advance(3)")
+    eq(int(h.lua("return __q")), 0, "the tab's own load in flight: not asked again")
+    eq(h.errors(), [], "errors")
+
+
+SER_SV = r"""
+local function ser(v)
+    local t = type(v)
+    if t == 'string' then return string.format('%q', v)
+    elseif t == 'number' or t == 'boolean' then return tostring(v)
+    elseif t == 'table' then
+        local parts = {}
+        for k, x in pairs(v) do
+            local s = ser(x)
+            if s then
+                local ks = ser(k)
+                if ks then parts[#parts + 1] = '[' .. ks .. ']=' .. s end
+            end
+        end
+        return '{' .. table.concat(parts, ',') .. '}'
+    end
+    return nil
+end
+return 'SalusNovusDB = ' .. (ser(SalusNovusDB) or 'nil')
+"""
+
+
+@test("feat1 verify: merged review: pull clock after a /reload mid-fight shows the time since the real pull (or nothing), never a restart at 0:00", group="feat1")
+def _():
+    h = fresh()
+    open_options(h)
+    h.lua("ns.Options.SelectPage('bars')")
+    h.lua(PULL_CLOCK_BOX)
+    ok(h.lua("return __clockBox:GetChecked()"), "Show pull timers is on by default")
+    h.lua("SalusNovusOptions:Hide()")
+    h.lua("IsEncounterInProgress = function() return true end")
+    h.lua('W.fireEvent("ENCOUNTER_START", 3494, "Plunder", 1, 5, 3065)')
+    h.lua("W.advance(120.05)")
+    eq(str(pull_clock_text(h)), "2:00", "before the reload")
+    h.lua('W.fireEvent("PLAYER_LOGOUT")')
+    saved = str(h.lua(SER_SV))
+    elapsed = float(h.lua("return GetTime()")) - 10000.0
+    # /reload: a fresh Lua state, same SavedVariables, GetTime() keeps counting
+    h2 = Harness()
+    h2.lua("W.advance(%f)" % elapsed)
+    h2.lua("IsEncounterInProgress = function() return true end")
+    h2.login(saved)
+    ok(h2.lua("return ns.db.bars.clock == true"), "setting lost across reload")
+    h2.lua("W.advance(3)")
+    shown = pull_clock_text(h2)
+    ok(shown is None or str(shown) == "2:03", "after the reload the clock reads %r (expected 2:03 or hidden)" % shown)
+    eq(h2.errors(), [], "errors")
+
+
+# ------------------------------------------------------------ feat2: Stop test
+
+def stop_btn(h):
+    return h.lua("local s = ns.Reminders.StopButton() return s ~= nil and s:IsShown()")
+
+
+@test("feat2 stop test: Simulate pull shows a Stop test button; it ends the test and reopens the Visualizer on that boss", group="feat2")
+def _():
+    h = fresh()
+    open_vis(h)
+    h.lua("ns.Visualizer.ShowBoss(ns.Data[3065].bosses[3])")
+    h.lua("SalusNovusVisualizer.simulate:Click()")
+    ok(h.lua("return ns.Timers.Simulating()"), "no simulation")
+    ok(stop_btn(h), "no Stop test button during the simulation")
+    eq(str(h.lua("return ns.Reminders.StopButton().text:GetText()")).lower(), "stop test", "label")
+    h.lua("W.advance(5)")
+    h.lua("ns.Reminders.StopButton():Click(); W.advance(0.1)")
+    ok(not h.lua("return ns.Timers.IsActive()"), "Stop test left the fight running")
+    ok(not stop_btn(h), "Stop test still shown after stopping")
+    ok(h.lua("return SalusNovusVisualizer:IsShown()"), "the Visualizer did not come back")
+    ok(h.lua("return ns.Visualizer.state.enc == 3494"), "the Visualizer came back on another boss")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat2 stop test: a Simulate pull that runs out reopens the Visualizer and drops the Stop button", group="feat2")
+def _():
+    h = fresh()
+    open_vis(h)
+    h.lua("ns.Visualizer.ShowBoss(ns.Data[3065].bosses[3])")
+    h.lua("SalusNovusVisualizer.simulate:Click()")
+    avg = float(h.lua("return ns.Data[3065].bosses[3].avgLength"))
+    h.lua("W.advance(%f)" % (avg + 1))
+    ok(not h.lua("return ns.Timers.IsActive()"), "simulation did not end")
+    ok(not stop_btn(h), "Stop test outlived the simulation")
+    ok(h.lua("return SalusNovusVisualizer:IsShown()"), "the Visualizer did not come back")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat2 stop test: /sn test shows Stop test too (no Visualizer after); /sn show during a test ends it and opens", group="feat2")
+def _():
+    h = fresh()
+    h.lua('SlashCmdList["SALUSNOVUS"]("test plunder")')
+    ok(h.lua("return ns.Timers.Simulating()"), "/sn test did not simulate")
+    ok(stop_btn(h), "no Stop test for /sn test")
+    h.lua("ns.Reminders.StopButton():Click(); W.advance(0.1)")
+    ok(not h.lua("return ns.Timers.IsActive()"), "Stop test left the /sn test running")
+    ok(not h.lua("return SalusNovusVisualizer ~= nil and SalusNovusVisualizer:IsShown()"), "the Visualizer opened after a /sn test")
+    # the Visualizer opens during a test: the test ends
+    h.lua('SlashCmdList["SALUSNOVUS"]("test plunder")')
+    h.lua("ns.Visualizer.Toggle(true)")
+    ok(not h.lua("return ns.Timers.IsActive()"), "the test kept running under the Visualizer")
+    ok(h.lua("return SalusNovusVisualizer:IsShown()"), "the Visualizer refused to open during a test")
+    ok(not stop_btn(h), "Stop test left up")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat2 stop test: a real pull during a test drops Stop test, keeps the Visualizer shut, and Stop never ends a real pull", group="feat2")
+def _():
+    h = fresh()
+    open_vis(h)
+    h.lua("ns.Visualizer.ShowBoss(ns.Data[3065].bosses[3])")
+    h.lua("SalusNovusVisualizer.simulate:Click()")
+    h.lua('W.fireEvent("ENCOUNTER_START", 3496, "Durgen Dirgehammer", 1, 5, 3065); W.advance(0.1)')
+    ok(h.lua("return ns.Timers.IsActive() and not ns.Timers.Simulating()"), "the real pull is not up")
+    ok(not stop_btn(h), "Stop test shown in a real pull")
+    ok(not h.lua("return SalusNovusVisualizer:IsShown()"), "the Visualizer came back in a real pull")
+    ok(not h.lua("return ns.Timers.StopSimulation()"), "StopSimulation ended a real pull")
+    ok(h.lua("return ns.Timers.EncounterID() == 3496"), "the real pull is gone")
+    h.lua("ns.Visualizer.Toggle(true)")
+    ok(not h.lua("return SalusNovusVisualizer:IsShown()"), "the Visualizer opened in a real pull")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat2 stop test: a loading screen during a Simulate pull ends it without reopening the Visualizer", group="feat2")
+def _():
+    h = fresh()
+    open_vis(h)
+    h.lua("ns.Visualizer.ShowBoss(ns.Data[3065].bosses[3])")
+    h.lua("SalusNovusVisualizer.simulate:Click(); W.advance(3)")
+    h.lua("IsEncounterInProgress = function() return false end")
+    h.lua('W.fireEvent("PLAYER_ENTERING_WORLD", false, false); W.advance(0.5)')
+    ok(not h.lua("return ns.Timers.IsActive()"), "the test survived the loading screen")
+    ok(not stop_btn(h), "Stop test left up after the loading screen")
+    ok(not h.lua("return SalusNovusVisualizer:IsShown()"), "the Visualizer popped up after a loading screen")
+    # and a later test that runs out still comes back, on its boss
+    h.lua("ns.Visualizer.Toggle(true)")
+    h.lua("SalusNovusVisualizer.simulate:Click()")
+    avg = float(h.lua("return ns.Data[3065].bosses[3].avgLength"))
+    h.lua("W.advance(%f)" % (avg + 1))
+    ok(h.lua("return SalusNovusVisualizer:IsShown() and ns.Visualizer.state.enc == 3494"), "the Visualizer did not come back on its boss")
+    eq(h.errors(), [], "errors")
+
+
+@test("sweep10 F01: the AH-open check doesn't re-run over a Cancel tab check that already finished (real Gate)", group="sweep10")
+def _():
+    h = fresh()
+    h.lua(CANCELMOCK)
+    # the real Gate (scanning paused unless Snipe/Investing shows), a fresh visit
+    h.lua("ns.AuctionUI.Gate = __realGate")
+    h.lua("AuctionHouseFrame:Hide(); W.fireEvent('AUCTION_HOUSE_CLOSED'); AuctionHouseFrame:Show(); W.fireEvent('AUCTION_HOUSE_SHOW')")
+    h.lua("W.advance(0.5)")
+    # the player clicks the Cancel tab within a second; its run finishes
+    h.lua("for _, b in ipairs(ns.AuctionUI.buttons) do if b.view == 'cancel' then b:Click() end end")
+    ok(h.lua("return SalusNovusCancel:IsShown()"), "Cancel tab showing")
+    h.lua("W.fireEvent('OWNED_AUCTIONS_UPDATED')")
+    h.lua("W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047)")
+    h.lua("W.fireEvent('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 4500, itemLevel = 20, itemSuffix = 0 })")
+    h.lua("W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 2592)")
+    eq(str(h.lua("return ns.Cancel.run.state")), "idle", "the tab's run finished")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel (1)", "counted")
+    h.lua("__q = 0; local f = C_AuctionHouse.QueryOwnedAuctions; C_AuctionHouse.QueryOwnedAuctions = function(...) __q = __q + 1 return f(...) end")
+    h.lua("W.advance(1.3)")                                   # the open check's 1.5 s passes
+    eq(int(h.lua("return __q")), 0, "the open check doesn't ask again over the tab's finished check")
+    eq(str(h.lua("return ns.Cancel.run.state")), "idle", "still idle")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel (1)", "count stays")
+    ok(h.lua("for _, r in ipairs(ns.Cancel.rows) do if r.status == 'checking' then return false end end return true"), "no row back to checking")
+    h.lua("__n = #__calls")
+    ok(h.lua("return ns.Cancel.CancelNext()"), "Cancel next undercut works")
+    eq(str(h.lua("return __calls[#__calls]")), "cancelauc:11", "cancelled the undercut one")
+    eq(h.errors(), [], "errors")
+
+
+@test("sweep10 F05: auction tabs off then back on mid open check, AH still open: the count is finished, not partial", group="sweep10")
+def _():
+    h = fresh()
+    h.lua(CANCELMOCK)
+    # Wool Cloth (2592) is undercut too: two undercut auctions in all
+    h.lua("__commodity[2592] = { { quantity = 5, unitPrice = 15 }, { quantity = 10, unitPrice = 20, numOwnerItems = 10, containsOwnerItem = true } }")
+    h.lua("W.advance(1.1); __full = true; W.fireEvent('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED'); W.advance(1.1)")
+    h.lua("W.fireEvent('OWNED_AUCTIONS_UPDATED'); W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047)")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel (1)", "first answer landed, two checks to go")
+    h.lua("ns.db.auction.enabled = false; ns.ApplyAll()")
+    h.lua("W.fireEvent('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 4500, itemLevel = 20, itemSuffix = 0 }); W.advance(3)")
+    # back on, AH never closed
+    h.lua("ns.db.auction.enabled = true; ns.ApplyAll()")
+    eq(str(h.lua(CANCEL_TAB)), "Cancel", "no part count while it checks again")
+    # the client answers whatever is asked from here on
+    for _ in range(4):
+        h.lua("W.advance(2)")
+        h.lua("W.fireEvent('OWNED_AUCTIONS_UPDATED')")
+        h.lua("W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047)")
+        h.lua("W.fireEvent('ITEM_SEARCH_RESULTS_UPDATED', { itemID = 4500, itemLevel = 20, itemSuffix = 0 })")
+        h.lua("W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 2592)")
+    rows = [(int(r["auctionID"]), str(r["status"])) for r in h.lua("return ns.Cancel.rows").values()]
+    eq(str(h.lua(CANCEL_TAB)), "Cancel (2)", "the full count, rows %r" % (rows,))
+    ok(all(s != "checking" for _, s in rows), "every row checked: %r" % (rows,))
+    eq(h.errors(), [], "errors")
+
+
+@test("sweep10 F06: the Bars clamp rect makes room for the pull clock on the side it hangs, for both grow directions", group="sweep10")
+def _():
+    h = fresh()
+    eq(str(h.lua("return ns.db.bars.direction")), "up", "default grow direction")
+    ok(h.lua("return ns.db.bars.clock == true"), "pull timers off by default")
+    # The mock does not clamp: record the insets the client would clamp with.
+    h.lua("""
+        SalusNovusBars.SetClampRectInsets = function(self, l, r, t, b) self.__ci = { l, r, t, b } end
+        ns.db.unlocked = true; ns.ApplyAll()
+        SalusNovusBars:GetScript("OnDragStart")(SalusNovusBars)
+        SalusNovusBars:ClearAllPoints()
+        SalusNovusBars:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 300, 0)
+        SalusNovusBars:GetScript("OnDragStop")(SalusNovusBars)
+        ns.db.unlocked = false; ns.ApplyAll()
+    """)
+    h.lua('W.fireEvent("ENCOUNTER_START", 3494, "Plunder", 1, 5, 3065)')
+    h.lua("W.advance(5.05)")
+    eq(str(pull_clock_text(h)), "0:05", "clock text")
+    ins = "local i = SalusNovusBars.__ci or {0, 0, 0, 0} "
+    # Grow Up: the clock hangs below; the clamp rect's bottom must reach it.
+    cb = float(h.lua("return SalusNovusBars.clock:GetBottom()"))
+    rb = float(h.lua(ins + "return SalusNovusBars:GetBottom() + i[4]"))
+    ok(cb >= rb - 0.5, "Grow Up: clock bottom %r below the clamp rect bottom %r" % (cb, rb))
+    eq(float(h.lua(ins + "return i[3]")), 0.0, "Grow Up: top inset")
+    # Grow Down: the clock hangs above; the clamp rect's top must reach it.
+    h.lua("ns.db.bars.direction = 'down'; ns.ApplyAll()")
+    eq(str(pull_clock_text(h)), "0:05", "clock text (down)")
+    ct = float(h.lua("return SalusNovusBars.clock:GetTop()"))
+    rt = float(h.lua(ins + "return SalusNovusBars:GetTop() + i[3]"))
+    ok(ct <= rt + 0.5, "Grow Down: clock top %r above the clamp rect top %r" % (ct, rt))
+    eq(float(h.lua(ins + "return i[4]")), 0.0, "Grow Down: bottom inset")
+    # Show pull timers off: no extra clamp room.
+    h.lua("ns.db.bars.clock = false; ns.ApplyAll()")
+    eq(h.lua(ins + "return i[1] == 0 and i[2] == 0 and i[3] == 0 and i[4] == 0"), True, "insets with the clock off")
+    eq(h.errors(), [], "errors")
+
+
+@test("sweep10 F07: a fight resumed after /reload never draws a pull clock and leaves no empty Bars anchor shown", group="sweep10")
+def _():
+    h = fresh()
+    h.lua("IsEncounterInProgress = function() return true end")
+    h.lua('W.fireEvent("ENCOUNTER_START", 3494, "Plunder", 1, 5, 3065)')
+    h.lua("W.advance(120.05)")
+    eq(str(pull_clock_text(h)), "2:00", "before the reload")
+    h.lua('W.fireEvent("PLAYER_LOGOUT")')
+    saved = str(h.lua(SER_SV))
+    elapsed = float(h.lua("return GetTime()")) - 10000.0
+    h2 = Harness()
+    h2.lua("W.advance(%f)" % elapsed)
+    h2.lua("IsEncounterInProgress = function() return true end")
+    # record every text the clock is ever given, and whether it was shown
+    h2.lua("__clockTexts = {}")
+    h2.login(saved)
+    ok(h2.lua("return ns.db.bars.clock == true"), "Show pull timers is on")
+    shown_now = pull_clock_text(h2)
+    ok(shown_now is None, "right after PLAYER_ENTERING_WORLD the pull clock reads %r (expected no clock)" % shown_now)
+    h2.lua("W.advance(0.15)")
+    ok(pull_clock_text(h2) is None, "clock still shown after a tick")
+    ok(not h2.lua("return SalusNovusBars:IsShown()"),
+       "the Bars anchor is left shown with no bars and no clock while the resumed fight runs")
+    eq(h2.errors(), [], "errors")
+
+
+@test("sweep11 F03: Rename with the Name box already focused still selects the prefilled name, so typing replaces it", "sweep11")
+def _():
+    h = fresh()
+    h.lua(BUYMOCK)
+    h.lua("ns.AuctionUI.buttons[1]:Click()")
+    ok(h.lua("return SalusNovusBuy:IsShown()"), "open")
+    # make 'Herbs' through the dialog, the way a player does
+    h.lua("SalusNovusBuy.listActions['New']:Click(); local d = SalusNovusBuy.dialog; d.name:SetFocus(); d.name:Type('Herbs'); d.ok:Click()")
+    eq(str(h.lua("return ns.Buy.Current() and ns.Buy.Current().name")), "Herbs", "Herbs is the current list")
+    # the mock has no selection model: the client's SetText leaves nothing selected,
+    # HighlightText selects all, typing replaces the selection or appends at the cursor
+    h.lua("""
+        local eb = SalusNovusBuy.dialog.name
+        local set = eb.SetText
+        eb.__sel = false
+        eb.SetText = function(self, t) self.__sel = false return set(self, t) end
+        eb.HighlightText = function(self) self.__sel = true end
+        eb.__typeKeys = function(self, s)
+            local cur = self:GetText() or ''
+            if self.__sel then cur = '' end
+            self.__sel = false
+            self:Type(cur .. s)
+        end
+    """)
+    # double-click Rename (the side panel stays clickable; a Button click keeps the box focused)
+    h.lua("SalusNovusBuy.listActions['Rename']:Click(); SalusNovusBuy.listActions['Rename']:Click()")
+    ok(h.lua("return SalusNovusBuy.dialog:IsShown() and SalusNovusBuy.dialog.mode == 'rename'"), "rename dialog open")
+    eq(str(h.lua("return SalusNovusBuy.dialog.name:GetText()")), "Herbs", "prefilled")
+    ok(h.lua("return SalusNovusBuy.dialog.name:HasFocus()"), "name box focused")
+    ok(h.lua("return SalusNovusBuy.dialog.name.__sel == true"), "prefilled name is selected after the second Rename click")
+    h.lua("local eb = SalusNovusBuy.dialog.name; eb:__typeKeys('Ore'); SalusNovusBuy.dialog.ok:Click()")
+    eq(str(h.lua("return ns.Buy.Current().name")), "Ore", "typing replaced the old name")
+    eq(h.errors(), [], "errors")
+
+
+
+# ---------------------------------------------------------------- feat3: wishlist Dungeons / All tabs (Alex, 2026-10-11)
+
+def f3_tab(h, label):
+    """Click the sidebar tab whose label reads `label`, as a player does; False when there is none."""
+    return bool(h.lua("""for _, b in ipairs(ns.WishlistUI.Build().modeButtons) do
+        if b.text:GetText() == '%s' then b:Click() W.advance(0.1) return true end end return false""" % label))
+
+
+F3_CARD = "for _, c in ipairs(ns.WishlistUI.Build().party.cards) do if c:IsShown() and c.id == %d then return c end end return nil"
+
+
+def f3_ids(h):
+    return sorted(int(x) for x in h.lua("local o = {} for _, c in ipairs(ns.WishlistUI.Build().party.cards) do if c:IsShown() and c.id then o[#o + 1] = c.id end end return o").values())
+
+
+def f3_sub(h, id):
+    return str(h.lua("local c = (function() %s end)() return c and c.sub:GetText() or ''" % (F3_CARD % id)))
+
+
+def f3_chips(h, id):
+    return [str(x) for x in h.lua("local c = (function() %s end)() local o = {} if c then for _, b in ipairs(c.chips or {}) do if b:IsShown() then o[#o + 1] = b.text:GetText() end end end return o" % (F3_CARD % id)).values()]
+
+
+def f3_click(h, id, button="LeftButton"):
+    h.lua("local c = (function() %s end)() c:Click('%s') W.advance(0.1)" % (F3_CARD % id, button))
+
+
+def f3_chip(h, id, label):
+    h.lua("local c = (function() %s end)() for _, b in ipairs(c.chips or {}) do if b:IsShown() and b.text:GetText():upper() == '%s' then b:Click() end end W.advance(0.1)" % (F3_CARD % id, label.upper()))
+
+
+@test("feat3 wishlist tabs (Alex): the two tabs read Dungeons and All; the window opens on Dungeons; All shows its own page", "feat3")
+def _():
+    h = fresh()
+    wish(h)
+    h.lua("ns.WishlistUI.Open(); W.advance(0.1)")
+    eq([str(x) for x in h.lua("local o = {} for _, b in ipairs(ns.WishlistUI.Build().modeButtons) do o[#o + 1] = b.text:GetText() end return o").values()],
+       ["Dungeons", "All"], "tab labels")
+    ok(h.lua("local f = ns.WishlistUI.Build() return f.modeButtons[1].active and not f.modeButtons[2].active and f.mine:IsShown() and not f.party:IsShown()"), "opens on Dungeons")
+    ok(f3_tab(h, "All"), "an All tab to click")
+    ok(h.lua("local f = ns.WishlistUI.Build() return f.party:IsShown() and not f.mine:IsShown() and f.modeButtons[2].active"), "All shows the ranked page")
+    ok(f3_tab(h, "Dungeons"), "a Dungeons tab to click")
+    ok(h.lua("return ns.WishlistUI.Build().mine:IsShown()"), "back on Dungeons")
+    # solo, nothing wished at all: one terse line
+    h.lua("__group = false; SalusNovusDB.wishlist = {}")
+    f3_tab(h, "All")
+    ok(h.lua("return ns.WishlistUI.Build().party.empty:IsShown()"), "empty line shown")
+    eq(str(h.lua("return ns.WishlistUI.Build().party.empty:GetText()")), "Nothing wished for yet.", "empty line reads sensibly solo")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat3 wishlist All: your wishes (half-made too) and the party's, grouped by dungeon, solo and in a group", "feat3")
+def _():
+    h = fresh()
+    wish(h)
+    h.lua("__group = false")
+    h.lua("ns.WishlistUI.Open(); W.advance(0.1); __wish(204, 'bis'); ns.Wishlist.Wish(101, true); ns.Wishlist.ToggleSpec(101, 'Enhancement'); W.advance(0.1)")
+    ok(f3_tab(h, "All"), "All tab")
+    eq(f3_ids(h), [101, 204], "solo: your complete and half-made wishes")
+    ok("Grumble" in f3_sub(h, 204) and "BIS" in f3_sub(h, 204), "your name and want: %r" % f3_sub(h, 204))
+    ok("Grumble" in f3_sub(h, 101) and "Enhancement" in f3_sub(h, 101), "half-made: your name and spec: %r" % f3_sub(h, 101))
+    heads = sorted(str(x) for x in h.lua("local o = {} for _, l in ipairs(ns.WishlistUI.Build().party.lines) do if l:IsShown() then o[#o + 1] = l:GetText() end end return o").values())
+    eq(heads, ["Ragefire Chasm", "The Deadmines"], "grouped by dungeon")
+    # grouped: the party's join yours on the same page
+    h.lua("__group = true")
+    h.lua("ns.Wishlist.OnAddonMessage('SNWish', 'WL|WARRIOR|204u.1,203b', 'PARTY', 'Brakka'); W.advance(0.1)")
+    eq(f3_ids(h), [101, 203, 204], "grouped: yours and Brakka's")
+    s = f3_sub(h, 204)
+    ok(s.find("Grumble") >= 0 and s.find("Brakka") > s.find("Grumble"), "you first, then the party: %r" % s)
+    ok("Brakka" in f3_sub(h, 203) and "Grumble" not in f3_sub(h, 203), "the party's own")
+    ok(h.lua("local f = ns.WishlistUI.Build() f.party.byPeople:Click() W.advance(0.1) return f.party.count == 2 and ns.WishlistUI.sort == 'people'"), "the sorts still work")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat3 wishlist All: a left-click on your card opens the same spec / BIS / Upgrade buttons as Dungeons, a button changes the wish, a second click folds them", "feat3")
+def _():
+    h = fresh()
+    wish(h)
+    h.lua("ns.WishlistUI.Open(); W.advance(0.1); __wish(204, 'up'); W.advance(0.1)")
+    ok(f3_tab(h, "All"), "All tab")
+    eq(f3_chips(h, 204), [], "folded at first")
+    f3_click(h, 204)
+    eq([c.upper() for c in f3_chips(h, 204)], ["ELEMENTAL", "ENHANCEMENT", "RESTORATION", "BIS", "UPGRADE"], "a click opens the buttons")
+    f3_chip(h, 204, "BIS")
+    eq(str(h.lua("return ns.Wishlist.Get(204).tag")), "bis", "BIS replaced Upgrade")
+    f3_chip(h, 204, "Elemental")
+    ok(h.lua("local r = ns.Wishlist.Get(204) return r.spec.Elemental and r.spec.Enhancement"), "a second spec added")
+    ok("BIS" in f3_sub(h, 204) and "Elemental" in f3_sub(h, 204), "the who line follows: %r" % f3_sub(h, 204))
+    f3_click(h, 204)
+    eq(f3_chips(h, 204), [], "a second click folds them")
+    ok(h.lua("local r = ns.Wishlist.Get(204) return r.tag == 'bis' and r.spec.Elemental"), "picks kept")
+    # the owned-item rule holds here too
+    h.lua("local o = ns.Wishlist.Owned ns.Wishlist.Owned = function(id) if id == 204 then return true end return o(id) end")
+    f3_click(h, 204)
+    ok(h.lua("return not ns.WishlistUI.open[204]"), "owned: no buttons")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat3 wishlist All: a half-made wish shows on All and its card stays while you finish (or unfinish) it there", "feat3")
+def _():
+    h = fresh()
+    wish(h)
+    h.lua("ns.WishlistUI.Open(); W.advance(0.1); ns.Wishlist.Wish(203, true); ns.Wishlist.ToggleSpec(203, 'Enhancement'); W.advance(1.5)")
+    ok(f3_tab(h, "All"), "All tab")
+    eq(f3_ids(h), [203], "the half-made wish has its card")
+    f3_click(h, 203)
+    f3_chip(h, 203, "Upgrade")
+    ok(h.lua("return ns.Wishlist.Complete(ns.Wishlist.Get(203))"), "finished on All")
+    eq(f3_ids(h), [203], "still there")
+    f3_chip(h, 203, "Upgrade")                      # unpick the want: half made again
+    ok(h.lua("local r = ns.Wishlist.Get(203) return r ~= nil and r.tag == nil"), "half made again")
+    eq(f3_ids(h), [203], "the card doesn't vanish mid-edit")
+    eq(len(f3_chips(h, 203)), 5, "its buttons still open")
+    f3_chip(h, 203, "Enhancement")                  # nothing picked: no wish (as a right-click)
+    ok(h.lua("return ns.Wishlist.Get(203) == nil"), "everything unpicked: gone")
+    eq(f3_ids(h), [], "and its card with it")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat3 wishlist All: a right-click on your card clears only your wish; a party member who wants it keeps the card", "feat3")
+def _():
+    h = fresh()
+    wish(h)
+    h.lua("ns.WishlistUI.Open(); W.advance(0.1); __wish(204, 'bis'); __wish(101)")
+    h.lua("ns.Wishlist.OnAddonMessage('SNWish', 'WL|WARRIOR|204u.1', 'PARTY', 'Brakka'); W.advance(0.1)")
+    ok(f3_tab(h, "All"), "All tab")
+    f3_click(h, 204, "RightButton")
+    ok(h.lua("return ns.Wishlist.Get(204) == nil"), "your wish cleared")
+    ok(h.lua("return ns.Wishlist.Get(101) ~= nil"), "your other wish kept")
+    eq(f3_ids(h), [101, 204], "Brakka's want keeps the card")
+    s = f3_sub(h, 204)
+    ok("Brakka" in s and "Grumble" not in s, "just his name now: %r" % s)
+    eq(f3_chips(h, 204), [], "no buttons on it now")
+    f3_click(h, 101, "RightButton")
+    eq(f3_ids(h), [204], "your only-yours card goes")
+    eq([int(x["id"]) for x in h.lua("return ns.Wishlist.party.Brakka.items").values()], [204], "Brakka's list untouched")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat3 wishlist All: a card only the party wants has no buttons and takes no clicks (no adding from All)", "feat3")
+def _():
+    h = fresh()
+    wish(h)
+    h.lua("ns.WishlistUI.Open(); W.advance(0.1); __wish(204)")
+    h.lua("ns.Wishlist.OnAddonMessage('SNWish', 'WL|WARRIOR|101b.1', 'PARTY', 'Brakka'); W.advance(0.1)")
+    ok(f3_tab(h, "All"), "All tab")
+    eq(f3_ids(h), [101, 204], "both cards")
+    f3_click(h, 101)
+    eq(f3_chips(h, 101), [], "left-click: no buttons")
+    ok(h.lua("return not ns.WishlistUI.open[101]"), "not opened")
+    f3_click(h, 101, "RightButton")
+    ok(h.lua("return ns.Wishlist.Get(101) == nil"), "nothing wished")
+    eq(f3_ids(h), [101, 204], "Brakka's card untouched")
+    # an item opened on Dungeons stays read only on All while only the party wants it
+    h.lua("ns.WishlistUI.open[101] = true; ns.WishlistUI.Refresh(); W.advance(0.1)")
+    eq(f3_chips(h, 101), [], "no buttons even when opened elsewhere")
+    f3_click(h, 204)
+    eq(len(f3_chips(h, 204)), 5, "yours on the same page does open")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat3 wishlist All: what goes to the group is unchanged -- a half-made wish shown on All stays local; Shared, the broadcast and the sidebar count as before", "feat3")
+def _():
+    h = fresh()
+    wish(h)
+    h.lua("ns.WishlistUI.Open(); W.advance(0.1); __wish(204, 'bis'); ns.Wishlist.Wish(203, true); ns.Wishlist.ToggleSpec(203, 'Enhancement'); W.advance(1.5)")
+    ok(f3_tab(h, "All"), "All tab")
+    eq(f3_ids(h), [203, 204], "All shows both")
+    eq([int(x) for x in h.lua("return ns.Wishlist.Shared()").values()], [204], "Shared: complete wishes only")
+    h.lua("__sent = {}; ns.Wishlist.Broadcast(); W.advance(1.1); W.advance(0.3)")
+    sent = [str(x[2]) for x in h.lua("return __sent").values()]
+    eq(sent, ["WL|SHAMAN|204b.2"], "the broadcast")
+    eq([int(x["id"]) for d in h.lua("return ns.Wishlist.Rank('total')").values() for x in d["items"].values()], [204], "the plain ranking (no half-made)")
+    eq(str(h.lua("return ns.WishlistUI.Build().dungeonRows[2].count:GetText()")), "1", "the Deadmines row counts only the complete wish")
+    eq(int(h.lua("return #ns.Wishlist.WantersOf(203)")), 0, "a half-made wish is not you on a roll")
+    eq(h.errors(), [], "errors")
+
+
+@test("feat4 wishlist All sorts (Alex): Most items, Most BIS, Most party members; Most BIS ranks dungeons by BIS wishes", group="feat4")
+def _():
+    h = fresh()
+    wish(h)
+    h.lua("__group = false")
+    h.lua("ns.WishlistUI.Open(); W.advance(0.1)")
+    eq([str(h.lua("return ns.WishlistUI.Build().party.%s.text:GetText()" % k)).lower() for k in ("byTotal", "byBis", "byPeople")],
+       ["most items", "most bis", "most party members"], "chip labels, left to right")
+    # The Deadmines: two Upgrade wishes; Ragefire Chasm: one BIS wish
+    h.lua("__wish(204, 'up'); __wish(203, 'up'); __wish(101, 'bis'); W.advance(0.1)")
+    ok(f3_tab(h, "All"), "All tab")
+    heads = lambda: [str(x) for x in h.lua("local o = {} for i, l in ipairs(ns.WishlistUI.Build().party.lines) do if l:IsShown() then o[#o + 1] = l:GetText() end end return o").values()]
+    h.lua("ns.WishlistUI.Build().party.byTotal:Click(); W.advance(0.1)")
+    eq(heads(), ["The Deadmines", "Ragefire Chasm"], "Most items: the dungeon with more wishes first")
+    h.lua("ns.WishlistUI.Build().party.byBis:Click(); W.advance(0.1)")
+    eq(str(h.lua("return ns.WishlistUI.sort")), "bis", "Most BIS picked")
+    eq(heads(), ["Ragefire Chasm", "The Deadmines"], "Most BIS: the dungeon with a BIS wish first")
+    h.lua("ns.WishlistUI.Build().party.byPeople:Click(); W.advance(0.1)")
+    eq(str(h.lua("return ns.WishlistUI.sort")), "people", "Most party members still works")
+    eq(h.errors(), [], "errors")
+
+
+# ---------------------------------------------------------------- sweep12: All holds its order between deliberate re-ranks (Alex, 2026-10-11)
+
+def s12_heads(h):
+    return [str(x) for x in h.lua("local o = {} for i, l in ipairs(ns.WishlistUI.Build().party.lines) do if l:IsShown() then o[#o + 1] = l:GetText() end end return o").values()]
+
+
+def s12_pos(h, id):
+    return str(h.lua("local c = (function() %s end)() if not c then return 'gone' end local _, _, _, x, y = c:GetPoint(1) return tostring(x)..','..tostring(y)" % (F3_CARD % id)))
+
+
+@test("sweep12 F01 All: editing your card or a party list arriving keeps the dungeons and cards in place; a sort chip, the All tab and reopening re-rank", group="sweep12")
+def _():
+    h = fresh()
+    wish(h)
+    h.lua("__group = true")
+    h.lua("ns.WishlistUI.Open(); W.advance(0.1); __wish(204, 'up'); __wish(203, 'up'); W.advance(0.1)")
+    h.lua("W.fireEvent('CHAT_MSG_ADDON', 'SNWish', 'WL|WARRIOR|101b.1', 'PARTY', 'Brakka'); W.advance(0.1)")
+    ok(f3_tab(h, "All"), "All tab")
+    h.lua("ns.WishlistUI.Build().party.byBis:Click(); W.advance(0.1)")
+    eq(s12_heads(h), ["Ragefire Chasm", "The Deadmines"], "setup: Brakka's BIS dungeon first")
+    before = {i: s12_pos(h, i) for i in (101, 203, 204)}
+    f3_click(h, 204)
+    eq(len(f3_chips(h, 204)), 5, "204's chips open")
+    f3_chip(h, 204, "BIS")
+    ok(h.lua("return ns.Wishlist.Get(204).tag == 'bis'"), "204 is BIS now")
+    eq(s12_heads(h), ["Ragefire Chasm", "The Deadmines"], "dungeon order holds while the card is edited")
+    eq({i: s12_pos(h, i) for i in (101, 203, 204)}, before, "cards stay where they were while 204 is edited")
+    # a party list arriving: Brakka wants 204 too (Deadmines outranks, 204 outranks 203) -- still no move
+    h.lua("W.fireEvent('CHAT_MSG_ADDON', 'SNWish', 'WL|WARRIOR|101b.1,204b.1', 'PARTY', 'Brakka'); W.advance(0.1)")
+    ok("Brakka" in f3_sub(h, 204), "Brakka's want shows: %r" % f3_sub(h, 204))
+    eq(s12_heads(h), ["Ragefire Chasm", "The Deadmines"], "a party list doesn't re-rank")
+    eq({i: s12_pos(h, i) for i in (101, 203, 204)}, before, "nor move the cards")
+    # deliberate: a sort chip re-ranks
+    h.lua("ns.WishlistUI.Build().party.byBis:Click(); W.advance(0.1)")
+    eq(s12_heads(h), ["The Deadmines", "Ragefire Chasm"], "a sort chip click re-ranks")
+    eq(s12_pos(h, 204), "0,-28", "and the items inside a dungeon: 204 (two wanters) first")
+    # back to Ragefire first by Rank (Brakka drops 204), held until the All tab is clicked
+    h.lua("W.fireEvent('CHAT_MSG_ADDON', 'SNWish', 'WL|WARRIOR|101b.1', 'PARTY', 'Brakka'); W.advance(0.1)")
+    f3_chip(h, 204, "BIS")                           # BIS off: Deadmines 0 BIS
+    eq(s12_heads(h), ["The Deadmines", "Ragefire Chasm"], "held after the edit")
+    ok(f3_tab(h, "Dungeons") and f3_tab(h, "All"), "tabs")
+    eq(s12_heads(h), ["Ragefire Chasm", "The Deadmines"], "switching to the All tab re-ranks")
+    # Deadmines first by Rank again (BIS back on), held until the window is reopened
+    f3_chip(h, 204, "BIS")
+    eq(s12_heads(h), ["Ragefire Chasm", "The Deadmines"], "held after the edit")
+    h.lua("ns.WishlistUI.Toggle(); W.advance(0.1); ns.WishlistUI.Toggle(); W.advance(0.1)")
+    eq(str(h.lua("return ns.WishlistUI.view")), "party", "reopened on All")
+    eq(s12_heads(h), ["The Deadmines", "Ragefire Chasm"], "reopening the window re-ranks")
+    eq(h.errors(), [], "errors")
+
+
+@test("sweep12 F02 All: a quick second right-click where a cleared card was hits nothing; the tab re-ranks the gap away", group="sweep12")
+def _():
+    h = fresh()
+    wish(h)
+    h.lua("__group = false")
+    h.lua("ns.WishlistUI.Open(); W.advance(0.1); __wish(204, 'bis'); __wish(201, 'up'); W.advance(0.1)")
+    ok(f3_tab(h, "All"), "All tab")
+    eq(f3_ids(h), [201, 204], "both Deadmines cards")
+    first = int(h.lua("""for _, c in ipairs(ns.WishlistUI.Build().party.cards) do
+        if c:IsShown() then local _, _, _, x, y = c:GetPoint() if x == 0 then __x1, __y1 = x, y return c.id end end end"""))
+    other = 201 if first == 204 else 204
+    where = s12_pos(h, other)
+    # right double-click without moving: the first, the client's next frame, the second on the same spot
+    f3_click(h, first, "RightButton")
+    ok(h.lua("return ns.Wishlist.Get(%d) == nil" % first), "first right-click cleared its wish")
+    h.lua("""for _, c in ipairs(ns.WishlistUI.Build().party.cards) do
+        if c:IsShown() then local _, _, _, x, y = c:GetPoint() if x == __x1 and y == __y1 then c:Click('RightButton') end end end W.advance(0.1)""")
+    ok(h.lua("return ns.Wishlist.Get(%d) ~= nil" % other), "the second right-click cleared %d, which was never right-clicked" % other)
+    eq(s12_pos(h, other), where, "the other card stayed put")
+    ok(f3_tab(h, "Dungeons") and f3_tab(h, "All"), "tabs")
+    eq(s12_pos(h, other), "0,-28", "re-ranked: the gap closes")
+    eq(h.errors(), [], "errors")
+
+
+@test("sweep12 F04 All: an open card's buttons go under the who line (the card grows); Dungeons cards unchanged", group="sweep12")
+def _():
+    h = fresh()
+    wish(h)
+    h.lua("ns.WishlistUI.Open(); W.advance(0.1); __wish(204, 'bis'); W.advance(0.1)")
+    h.lua("ns.Wishlist.OnAddonMessage('SNWish', 'WL|WARRIOR|204u.1', 'PARTY', 'Brakka'); W.advance(0.1)")
+    geo = "local c = (function() %s end)() return { c:GetTop(), c:GetBottom(), c.sub:GetTop(), c.sub:GetBottom(), c.chipBar:GetTop(), c.chipBar:GetBottom(), c.chipBar:IsShown() and 1 or 0, c:GetHeight() }"
+    mine = "for _, c in ipairs(ns.WishlistUI.Build().mine.rows) do if c:IsShown() and c.id == %d then return c end end return nil"
+    # Dungeons: opening keeps the card's size, the strip over its foot
+    hd0 = float(h.lua("local c = (function() %s end)() return c:GetHeight()" % (mine % 204)))
+    h.lua("local c = (function() %s end)() c:Click() W.advance(0.1)" % (mine % 204))
+    g = h.lua(geo % (mine % 204))
+    d = [g[i] for i in range(1, 9)]
+    ok(d[6] == 1, "Dungeons: bar shown")
+    eq(d[7], hd0, "Dungeons: the open card keeps its size")
+    eq(d[5], d[1] + 1, "Dungeons: the strip sits on the card's foot")
+    h.lua("local c = (function() %s end)() c:Click() W.advance(0.1)" % (mine % 204))
+    ok(f3_tab(h, "All"), "All tab")
+    ok("Brakka" in f3_sub(h, 204), "the who line names Brakka: %r" % f3_sub(h, 204))
+    ha0 = float(h.lua("local c = (function() %s end)() return c:GetHeight()" % (F3_CARD % 204)))
+    f3_click(h, 204)
+    ok(len(f3_chips(h, 204)) > 0, "the card opened")
+    g = h.lua(geo % (F3_CARD % 204))
+    v = [g[i] for i in range(1, 9)]
+    ok(v[6] == 1, "bar shown")
+    ok(v[4] <= v[3], "the button bar must not cover the who line: bar top %s, who line bottom %s" % (v[4], v[3]))
+    ok(v[5] >= v[1], "the bar stays inside the card")
+    ok(v[7] > ha0, "the card grows: %s -> %s" % (ha0, v[7]))
+    f3_click(h, 204)
+    eq(float(h.lua("local c = (function() %s end)() return c:GetHeight()" % (F3_CARD % 204))), ha0, "folded: back to its size")
+    eq(h.errors(), [], "errors")
+
+
+@test("sweep12 F02/F04 All: an open card a party member also wants shrinks back (right-click, fold, last pick cleared) -- the card under it stays put", group="sweep12")
+def _():
+    def setup():
+        h = fresh()
+        wish(h)
+        h.lua("__group = true")
+        h.lua("ns.WishlistUI.Open(); W.advance(0.1); __wish(201, 'up'); __wish(202, 'up'); __wish(203, 'up'); __wish(204, 'up'); W.advance(0.1)")
+        h.lua("W.fireEvent('CHAT_MSG_ADDON', 'SNWish', 'WL|WARRIOR|201u.1', 'PARTY', 'Brakka'); W.advance(0.1)")
+        ok(f3_tab(h, "All"), "All tab")
+        f3_click(h, 201)
+        ok(len(f3_chips(h, 201)) > 0, "201 opened")
+        g = h.lua("local c = (function() %s end)() return { c.sub:GetBottom(), c.chipBar:GetTop() }" % (F3_CARD % 201))
+        ok(g[2] <= g[1], "the strip doesn't cover the who line: strip top %s, who bottom %s" % (g[2], g[1]))
+        return h, {i: s12_pos(h, i) for i in (202, 203, 204)}
+
+    # a right-click: 201 stays (Brakka), emptied
+    h, before = setup()
+    f3_click(h, 201, "RightButton")
+    ok(h.lua("return ns.Wishlist.Get(201) == nil"), "cleared")
+    ok("Brakka" in f3_sub(h, 201), "201 stays with Brakka: %r" % f3_sub(h, 201))
+    eq({i: s12_pos(h, i) for i in (202, 203, 204)}, before, "right-click: no card moves")
+    eq(h.errors(), [], "errors")
+    # a left-click folds it
+    h, before = setup()
+    f3_click(h, 201)
+    eq(f3_chips(h, 201), [], "folded")
+    eq({i: s12_pos(h, i) for i in (202, 203, 204)}, before, "fold: no card moves")
+    eq(h.errors(), [], "errors")
+    # the last pick cleared: the wish goes, Brakka's card stays
+    h, before = setup()
+    f3_chip(h, 201, "Enhancement")
+    f3_chip(h, 201, "Upgrade")
+    ok(h.lua("return ns.Wishlist.Get(201) == nil"), "last pick cleared the wish")
+    eq({i: s12_pos(h, i) for i in (202, 203, 204)}, before, "last pick: no card moves")
+    # a deliberate re-rank closes the gap
+    h.lua("ns.WishlistUI.Build().party.byTotal:Click(); W.advance(0.1)")
+    eq(h.errors(), [], "errors")
+
+
+@test("camp panel: a top-up sit (Camp Benefits under 50 min) shows the sit bar; a fresher buff still doesn't (Alex)", "camping")
+def _():
+    h = fresh()
+    camp(h)
+    h.lua("__have[279981] = 5; ns.ApplyAll()")
+    h.lua("__aura(1283391, 0, 0); __aura(1229741, 1800, 3600); W.fireEvent('UNIT_AURA', 'player'); W.advance(0.6)")
+    ok(h.lua("return SalusNovusCamping.dur:IsShown()"), "buffed: the green bar")
+    ok(h.lua("return not SalusNovusCamping.sit:IsShown()"), "not sitting: no sit bar")
+    # sitting at a new campfire with 30 minutes left
+    h.lua("__aura(1229739, 45, 60); W.fireEvent('UNIT_AURA', 'player'); W.advance(0.6)")
+    ok(h.lua("return SalusNovusCamping.sit:IsShown()"), "a top-up sit shows the bar")
+    eq(str(h.lua("return SalusNovusCamping.sit.text:GetText()")), "45s", "seconds to the refresh")
+    ok(h.lua("return SalusNovusCamping.dur:IsShown()"), "the green bar stays too")
+    # just under the line, and just over it
+    h.lua("__aura(1229741, 2990, 3600); W.fireEvent('UNIT_AURA', 'player'); W.advance(0.6)")
+    ok(h.lua("return SalusNovusCamping.sit:IsShown()"), "49m50s left: still a top-up")
+    h.lua("__aura(1229741, 3300, 3600); W.fireEvent('UNIT_AURA', 'player'); W.advance(0.6)")
+    ok(h.lua("return not SalusNovusCamping.sit:IsShown()"), "55m left: freshly buffed, the bar does not refill")
+    eq(h.errors(), [], "errors")
+
+
+@test("buy (Alex, 2026-10-22): picking a commodity starts the amount at 1 -- the box reads 1, the button Buy 1, and Buy asks for one", "auction")
+def _():
+    h = fresh()
+    h.lua(BUYMOCK)
+    h.lua("ns.AuctionUI.Show('buy'); W.advance(0.1); ns.Buy.Search('Runecloth'); W.fireEvent('AUCTION_HOUSE_BROWSE_RESULTS_UPDATED')")
+    h.lua("for _, r in ipairs(SalusNovusBuy.rows) do if r.view and r.view.id == 14047 then r:Click('LeftButton') break end end; W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047); W.advance(0.1)")
+    eq(str(h.lua("return SalusNovusBuy.qty:GetText()")), "1", "the amount box")
+    eq(str(h.lua("return SalusNovusBuy.buy:GetText()")), "Buy 1", "the button")
+    h.lua("W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047); W.advance(0.1)")
+    eq(str(h.lua("return SalusNovusBuy.buy:GetText()")), "Buy 1", "a refresh keeps 1")
+    h.lua("SalusNovusBuy.buy:Click()")
+    eq(str(h.lua("return __calls[#__calls]")), "start:14047:1", "one unit asked for")
+    # a typed amount survives a price refresh (it isn't knocked back to 1)
+    h.lua("SalusNovusBuy.cancel:Click(); W.advance(0.1)")
+    h.lua("local q = SalusNovusBuy.qty q:SetFocus() q:Type('5') q:ClearFocus()")
+    eq(str(h.lua("return SalusNovusBuy.buy:GetText()")), "Buy 5", "typed 5")
+    h.lua("W.fireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 14047); W.advance(0.1)")
+    eq(str(h.lua("return SalusNovusBuy.buy:GetText()")), "Buy 5", "a refresh keeps a typed amount")
+    eq(h.errors(), [], "errors")
+
+
+# ---------------------------------------------------------------- rogue
+
+# Blizzard's Cooldown Manager, as much of it as Rogue.lua touches: three
+# viewers with an item pool, items with an Icon (one mask), the round
+# overlay ring, a Cooldown with its countdown string; spell info by
+# cooldown id; weapon enchants and weapon textures. Widget calls the shared
+# mock drops (tex coords, masks, cooldowns) are recorded here.
+ROGUEMOCK = r"""
+    UnitClass = function() return "Rogue", "ROGUE" end
+    __spellNames = __spellNames or {}
+    for id, n in pairs({ [5171] = "Slice and Dice", [6774] = "Slice and Dice", [14278] = "Ghostly Strike",
+        [1833] = "Cheap Shot", [408] = "Kidney Shot", [8643] = "Kidney Shot", [1943] = "Rupture",
+        [11275] = "Rupture", [703] = "Garrote", [13877] = "Blade Flurry", [13750] = "Adrenaline Rush",
+        [2983] = "Sprint", [99999] = "Rupture" }) do __spellNames[id] = n end
+    C_Spell.GetSpellName = function(id) return __spellNames[id] end
+    do
+        local mt = getmetatable(CreateFrame("Frame"))
+        local idx = mt.__index
+        local extra = {
+            SetTexCoord = function(self, a, b, c, d) rawset(self, "__tc4", { a, b, c, d }) end,
+            GetTexCoord = function(self) local t = rawget(self, "__tc4") or { 0, 1, 0, 1 } return t[1], t[2], t[3], t[4] end,
+            SetCooldown = function(self, s, d) rawset(self, "__cd", { s, d }) end,
+            Clear = function(self) rawset(self, "__cd", false) end,
+            GetCountdownFontString = function(self)
+                local fs = rawget(self, "__cfs")
+                if not fs then fs = self:CreateFontString(nil, "OVERLAY") rawset(self, "__cfs", fs) end
+                return fs
+            end,
+            SetHideCountdownNumbers = function(self, v) rawset(self, "__hideNums", v and true or false) end,
+            SetSwipeTexture = function(self, t) rawset(self, "__swipe", t) end,
+            SetCountdownMillisecondsThreshold = function(self, v) rawset(self, "__ms", v) end,
+            GetCountdownMillisecondsThreshold = function(self) return rawget(self, "__ms") or 0 end,
+            GetNumMaskTextures = function(self) return #(rawget(self, "__masks") or {}) end,
+            GetMaskTexture = function(self, i) return (rawget(self, "__masks") or {})[i] end,
+            RemoveMaskTexture = function(self, m)
+                local l = rawget(self, "__masks") or {}
+                for i = #l, 1, -1 do if l[i] == m then table.remove(l, i) end end
+            end,
+            AddMaskTexture = function(self, m)
+                local l = rawget(self, "__masks") or {}
+                rawset(self, "__masks", l)
+                l[#l + 1] = m
+            end,
+            GetAtlas = function(self) return rawget(self, "__atlas") end,
+        }
+        mt.__index = function(t, k) local f = extra[k] if f then return f end return idx(t, k) end
+    end
+    __cdinfo = {}
+    C_CooldownViewer = { GetCooldownViewerCooldownInfo = function(id) return __cdinfo[id] end }
+    local function Viewer(name)
+        local v = CreateFrame("Frame", name, UIParent)
+        _G[name] = v
+        v.items, v.layouts = {}, 0
+        v.itemFramePool = {
+            EnumerateActive = function() local i = 0 return function() i = i + 1 return v.items[i] end end,
+            GetNumActive = function() return #v.items end,
+        }
+        v.RefreshLayout = function() end
+        v.RefreshData = function() end
+        v.SetTimerShown = function() end
+        v.Layout = function(self) self.layouts = self.layouts + 1 end
+        v:Show()
+        return v
+    end
+    Viewer("BuffIconCooldownViewer"); Viewer("EssentialCooldownViewer"); Viewer("UtilityCooldownViewer")
+    __item = function(vname, cid, spell)
+        local v = _G[vname]
+        local it = CreateFrame("Frame", nil, v)
+        it.cooldownID = cid
+        it.Icon = it:CreateTexture(nil, "ARTWORK")
+        it.mask = it:CreateTexture(nil, "ARTWORK")
+        it.Icon:AddMaskTexture(it.mask)
+        it.ring = it:CreateTexture(nil, "OVERLAY")
+        it.ring:SetAtlas("UI-HUD-CoolDownManager-IconOverlay")
+        it.Cooldown = CreateFrame("Cooldown", nil, it)
+        it.OnAuraInstanceInfoSet = function() end      -- Blizzard calls these after setting / clearing auraInstanceID
+        it.OnAuraInstanceInfoCleared = function() end
+        it.Cooldown:GetCountdownFontString():SetFont("Fonts\\FRIZQT__.TTF", 22, "OUTLINE")
+        it:SetScale(1.5)
+        it:Show()
+        __cdinfo[cid] = { cooldownID = cid, spellID = spell, linkedSpellIDs = {} }
+        v.items[#v.items + 1] = it
+        return it
+    end
+    __w, __wt = {}, {}
+    GetWeaponEnchantInfo = function() return __w.mh, __w.mhExp, __w.mhCh, 1, __w.oh, __w.ohExp, __w.ohCh, 2 end
+    GetInventoryItemTexture = function(_, slot) return __wt[slot] end
+"""
+
+
+def rogue(h):
+    h.lua(ROGUEMOCK)
+    h.lua("""
+        __snd = __item("BuffIconCooldownViewer", 101, 5171)
+        __rup = __item("BuffIconCooldownViewer", 102, 1943)          -- (Alex's game: target debuffs are in Tracked Buffs)
+        __sprint = __item("UtilityCooldownViewer", 103, 2983)
+        ns.ApplyAll()
+    """)
+
+
+def nums(t):
+    return [float(x) for x in t.values()]
+
+
+@test("rogue: a tracked spell's Blizzard icon moves onto its own anchor, restyled -- zoomed, unmasked, no ring, black border, the duration under it at 14 pt in the global font; others stay in their viewer", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    ok(h.lua("return __snd:GetParent() == SalusNovusRogue_sliceAndDice"), "Slice and Dice is on its anchor")
+    ok(h.lua("return __rup:GetParent() == SalusNovusRogue_rupture"), "Rupture (a Tracked Buffs icon) is on its anchor")
+    ok(h.lua("return __sprint:GetParent() == UtilityCooldownViewer"), "Sprint isn't ours: left alone")
+    eq(float(h.lua("return __snd:GetScale()")), 1.0, "Blizzard's icon scale undone")
+    ok(h.lua("local a, b = __snd:GetWidth(), SalusNovusRogue_sliceAndDice:GetWidth() return a == b and a == 40"), "fills the 40 px anchor")
+    eq(float(h.lua("return (__snd.Icon:GetTexCoord())")), 0.07, "zoom 14%: 7% off each side")
+    eq(int(h.lua("return __snd.Icon:GetNumMaskTextures()")), 0, "the round mask is off")
+    eq(float(h.lua("return __snd.ring:GetAlpha()")), 0.0, "the overlay ring is hidden")
+    ok(h.lua("return ns.Rogue._borderOf[__snd]:IsShown()"), "black border")
+    eq(nums(h.lua("local e = ns.Rogue._borderOf[__snd].__edges.top return { e:GetVertexColor() }")), [0.0, 0.0, 0.0, 1.0], "the border is black")
+    fs = "__snd.Cooldown:GetCountdownFontString()"
+    eq(int(h.lua("local _, s = %s:GetFont() return s" % fs)), 14, "duration at 14 pt")
+    eq(str(h.lua("return (%s:GetFont())" % fs)), str(h.lua("return ns.ActiveFont()")), "in the global font")
+    pt = h.lua("local p, rel, rp, x, y = %s:GetPoint(1) return { p, rel == SalusNovusRogue_sliceAndDice, rp, x, y }" % fs)
+    eq([pt[1], pt[2], pt[3], float(pt[4]), float(pt[5])], ["TOP", True, "BOTTOM", 0.0, -2.0], "under the icon, outside it")
+    ok(h.lua("return __snd.Cooldown.__hideNums == false"), "countdown numbers on")
+    ok(h.lua("return ns.Rogue.found.garrote == nil and ns.Rogue.owned.garrote == nil"), "Garrote isn't in Blizzard's lists")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue: settings restyle the held icons -- zoom, duration size and x/y; each icon is its own movable anchor in unlock mode", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua("ns.db.rogue.zoom = 30; ns.db.rogue.textSize = 18; ns.db.rogue.textX = 5; ns.db.rogue.textY = 10; ns.ApplyAll()")
+    eq(round(float(h.lua("return (__snd.Icon:GetTexCoord())")), 4), 0.15, "zoom 30%")
+    fs = "__rup.Cooldown:GetCountdownFontString()"
+    eq(int(h.lua("local _, s = %s:GetFont() return s" % fs)), 18, "duration size")
+    eq(nums(h.lua("local _, _, _, x, y = %s:GetPoint(1) return { x, y }" % fs)), [5.0, 8.0], "nudged by x / y")
+    keys = [str(k) for k in h.lua("local o = {} for _, a in ipairs(ns.AnchorPositions) do if a.key:find('^rogue_') then o[#o + 1] = a.key end end return o").values()]
+    eq(len(keys), 11, "an anchor per tracker: %r" % keys)
+    h.lua("ns.db.unlocked = true; ns.ApplyAll()")
+    ok(h.lua("return SalusNovusRogue_garrote:IsShown() and SalusNovusRogue_garrote:IsMouseEnabled()"), "even an empty one shows and drags while unlocked")
+    ok(h.lua("return SalusNovusRogue_garrote.unlockOverlay ~= nil and SalusNovusRogue_garrote.unlockOverlay:IsShown()"), "with the unlock overlay")
+    eq(str(h.lua("return SalusNovusRogue_garrote.unlockOverlay.label:GetText()")), "Garrote", "labelled")
+    # dragged and dropped: saved under its own key, not anyone else's
+    h.lua("""local f = SalusNovusRogue_rupture
+        f:ClearAllPoints() f:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', 300, 300)
+        f:GetScript('OnDragStop')(f)""")
+    ok(h.lua("return SalusNovusDB.rogue_rupturePos ~= nil and SalusNovusDB.rogue_garrotePos == nil"), "saved on its own key")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue: icons snap edge to edge with each other (not with other anchors)", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua("ns.db.unlocked = true; ns.ApplyAll(); ns.ShowAlignGrid(false)")
+    h.lua("""
+        local a, b = SalusNovusRogue_sliceAndDice, SalusNovusRogue_rupture
+        a:ClearAllPoints() a:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', 500, 500)
+        b:ClearAllPoints() b:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', 543, 500.4)   -- (another anchor pulls to 502: keep the row the nearest)
+        ns.SnapMovable(b)
+    """)
+    eq(nums(h.lua("return { SalusNovusRogue_rupture:GetCenter() }")), [540.0, 500.0], "right next to it, same row")
+    # the side-by-side pull is between rogue icons only: Bars keeps its old pulls
+    h.lua("""
+        for _, t in ipairs(ns.Rogue.TRACKERS) do if t.key ~= 'sliceAndDice' then ns.Rogue.holders[t.key]:Hide() end end
+        SalusNovusFoodBar_food:Hide()      -- (unrelated anchors at screen-centre x: their own pull isn't this test's)
+        SalusNovusTrinketRack:Hide()
+        SalusNovusBars:ClearAllPoints()
+        SalusNovusBars:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', 500 + 20 + SalusNovusBars:GetWidth() / 2 + 3, 900)
+        ns.SnapMovable(SalusNovusBars)
+    """)
+    eq(float(h.lua("return SalusNovusBars:GetCenter() - 500 - 20 - SalusNovusBars:GetWidth() / 2")), 3.0, "Bars doesn't snap beside a rogue icon")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue: an unticked box, the module switched off, or a non-rogue gives Blizzard its icon back as it was", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua("__lay0 = BuffIconCooldownViewer.layouts; ns.db.rogue.track.sliceAndDice = false; ns.ApplyAll()")
+    ok(h.lua("return __snd:GetParent() == BuffIconCooldownViewer"), "back in its viewer")
+    ok(h.lua("return BuffIconCooldownViewer.layouts > __lay0"), "the viewer lays it out again")
+    eq(float(h.lua("return __snd:GetScale()")), 1.5, "its scale back")
+    eq(float(h.lua("return (__snd.Icon:GetTexCoord())")), 0.0, "un-zoomed")
+    eq(int(h.lua("return __snd.Icon:GetNumMaskTextures()")), 1, "mask back")
+    eq(float(h.lua("return __snd.ring:GetAlpha()")), 1.0, "ring back")
+    eq(int(h.lua("local _, s = __snd.Cooldown:GetCountdownFontString():GetFont() return s")), 22, "Blizzard's countdown font back")
+    ok(h.lua("return not ns.Rogue._borderOf[__snd]:IsShown()"), "our border gone")
+    ok(h.lua("return not SalusNovusRogue_sliceAndDice:IsShown()"), "its anchor hidden")
+    ok(h.lua("return __rup:GetParent() == SalusNovusRogue_rupture"), "Rupture still ours")
+    h.lua("ns.db.modules.rogue = false; ns.ApplyAll()")
+    ok(h.lua("return __rup:GetParent() == BuffIconCooldownViewer and not SalusNovusRogue_rupture:IsShown()"), "module off: all back")
+    h.lua("ns.db.modules.rogue = true; ns.ApplyAll()")
+    ok(h.lua("return __rup:GetParent() == SalusNovusRogue_rupture"), "module on again: taken again")
+    h.lua("UnitClass = function() return 'Mage', 'MAGE' end; ns.ApplyAll()")
+    ok(h.lua("return __rup:GetParent() == BuffIconCooldownViewer and not SalusNovusRogue_rupture:IsShown()"), "not a rogue: nothing taken")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue: when Blizzard reuses a pooled icon for another spell, the hook gives it back; a new rank is matched by name", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    # Blizzard re-assigns the Rupture frame to Sprint, then refreshes
+    h.lua("__sp2 = __item('BuffIconCooldownViewer', 108, 2983); __rup.cooldownID = 108; __sp2.cooldownID = 102; BuffIconCooldownViewer:RefreshData()")
+    ok(h.lua("return __rup:GetParent() == BuffIconCooldownViewer"), "the frame that is now Sprint went back")
+    ok(h.lua("return __sp2:GetParent() == SalusNovusRogue_rupture"), "the frame that is now Rupture was taken")
+    # a Garrote rank the id list doesn't know, matched by its name
+    h.lua("__spellNames[88888] = 'Garrote'; __gar = __item('BuffIconCooldownViewer', 105, 88888); BuffIconCooldownViewer:RefreshData()")
+    ok(h.lua("return __gar:GetParent() == SalusNovusRogue_garrote"), "Garrote (unknown rank) added to Blizzard's list later: taken on their refresh")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue: main and off hand show the weapon, the poison's time left as a countdown under it and its charges; no poison greys it; no weapon hides it", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua("__wt[16] = 135274; __wt[17] = 135275; __w.mh = true; __w.mhExp = 1800000; __w.mhCh = 35; __w.oh = false; ns.ApplyAll()")
+    mh, oh = "SalusNovusRogue_mainHand", "SalusNovusRogue_offHand"
+    eq(int(h.lua("return %s.icon:GetTexture()" % mh)), 135274, "the main hand's icon")
+    eq(float(h.lua("return %s.cd.__cd[2]" % mh)), 1800.0, "30 minutes on the countdown")
+    eq(str(h.lua("return %s.count:GetText()" % mh)), "35", "charges")
+    ok(h.lua("return not %s.icon:IsDesaturated()" % mh), "in colour")
+    eq(int(h.lua("local _, s = %s.cd:GetCountdownFontString():GetFont() return s" % mh)), 14, "the same duration style")
+    ok(h.lua("return %s.icon:IsDesaturated() and %s.count:GetText() == ''" % (oh, oh)), "no poison: greyed, no charges")
+    ok(h.lua("return %s.cd.__cd == false" % oh), "no timer")
+    # a second later the same poison: the countdown isn't restarted
+    h.lua("__first = %s.cd.__cd; W.advance(1); __w.mhExp = 1799000; __w.mhCh = 34; ns.Rogue.RefreshWeapons()" % mh)
+    ok(h.lua("return %s.cd.__cd == __first" % mh), "same poison: not restarted")
+    eq(str(h.lua("return %s.count:GetText()" % mh)), "34", "a charge used")
+    h.lua("__w.mhExp = 3600000; ns.Rogue.RefreshWeapons()")
+    eq(float(h.lua("return %s.cd.__cd[2]" % mh)), 3600.0, "re-applied: the countdown restarts")
+    h.lua("__wt[17] = nil; ns.Rogue.RefreshWeapons()")
+    ok(h.lua("return not %s.icon:IsShown()" % oh), "no off-hand weapon: nothing to show")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue: the settings page has the look steppers and a box per ability; a spell Blizzard doesn't list says so; a box writes the setting", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    open_options(h)
+    h.lua("ns.Options.SelectPage('rogue')")
+    eq(str(h.lua("return ns.Options.rogueRows.garrote.label:GetText()")), "Garrote  (not in Tracked Buffs)", "missing from Blizzard's lists")
+    eq(str(h.lua("return ns.Options.rogueRows.rupture.label:GetText()")), "Rupture", "found: plain label")
+    eq(str(h.lua("return ns.Options.rogueRows.mainHand.label:GetText()")), "Main hand", "weapons never say it")
+    h.lua("ns.Options.rogueRows.rupture:GetScript('OnMouseUp')(ns.Options.rogueRows.rupture)")
+    ok(h.lua("return ns.db.rogue.track.rupture == false and __rup:GetParent() == BuffIconCooldownViewer"), "unticked: off and given back")
+    eq(int(h.lua("return #W.anchorCycles")), 0, "no anchor cycles")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue: /sn rogue reports what it sees and keeps it in lastProbe", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua('SlashCmdList["SALUSNOVUS"]("rogue")')
+    lines = [str(x) for x in h.lua("return SalusNovusDB.lastProbe.lines").values()]
+    ok(any("Slice and Dice: BuffIconCooldownViewer (shown)" in l for l in lines), "found line: %r" % lines)
+    ok(any("Garrote: not in Tracked Buffs" in l for l in lines), "missing line: %r" % lines)
+    ok(any("Main hand:" in l for l in lines), "weapon line")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue: a scan that throws once (a Blizzard icon misbehaving) doesn't stop every later scan", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua("""
+        rawset(__rup.Icon, "SetTexCoord", function() error("boom") end)
+        pcall(ns.Rogue.Scan)
+        rawset(__rup.Icon, "SetTexCoord", nil)
+        ns.db.rogue.zoom = 20
+        ns.Rogue.Scan()
+    """)
+    eq(round(float(h.lua("return (__rup.Icon:GetTexCoord())")), 4), 0.1, "the next scan ran")
+
+
+@test("rogue (Alex, 2026-11-13): an on-you / on-target icon shows only while its aura is up -- Ghostly Strike with no buff is hidden; cooldowns and weapons stay; unlocked, all show", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua("""
+        __gs = __item("BuffIconCooldownViewer", 106, 14278)
+        __bf = __item("BuffIconCooldownViewer", 107, 13877)
+        __bfCD = __item("EssentialCooldownViewer", 108, 13877)
+        EssentialCooldownViewer:RefreshData(); BuffIconCooldownViewer:RefreshData()
+    """)
+    ok(h.lua("return __gs:GetParent() == SalusNovusRogue_ghostlyStrike"), "Ghostly Strike's icon is ours")
+    ok(h.lua("return not SalusNovusRogue_ghostlyStrike:IsShown()"), "no buff: hidden (Blizzard's Essential icon would sit there)")
+    ok(h.lua("return not SalusNovusRogue_bladeFlurry:IsShown()"), "Blade Flurry not up: hidden (Alex, 2026-11-14)")
+    ok(h.lua("return __bfCD:GetParent() == EssentialCooldownViewer"), "its cooldown icon stays in Blizzard's row")
+    h.lua("__bf.auraInstanceID = 5; __bf:OnAuraInstanceInfoSet(13877, 5)")
+    ok(h.lua("return SalusNovusRogue_bladeFlurry:IsShown()"), "Blade Flurry up: shown")
+    h.lua("__bf.auraInstanceID = nil; __bf:OnAuraInstanceInfoCleared(13877, 5)")
+    # the buff lands: Blizzard sets the instance id, then calls OnAuraInstanceInfoSet
+    h.lua("__gs.auraInstanceID = 77; __gs:OnAuraInstanceInfoSet(14278, 77)")
+    ok(h.lua("return SalusNovusRogue_ghostlyStrike:IsShown()"), "buff up: shown")
+    # an in-combat secret id still counts as up (read by type, never compared)
+    h.lua("__gs.auraInstanceID = W.secretNumber(78); __gs:OnAuraInstanceInfoSet(14278, 78)")
+    ok(h.lua("return SalusNovusRogue_ghostlyStrike:IsShown()"), "a secret id: still up")
+    h.lua("__gs.auraInstanceID = nil; __gs:OnAuraInstanceInfoCleared(14278, 78)")
+    ok(h.lua("return not SalusNovusRogue_ghostlyStrike:IsShown()"), "buff gone: hidden again")
+    # target debuffs the same: Rupture with none on the target
+    ok(h.lua("return not SalusNovusRogue_rupture:IsShown()"), "no Rupture on the target: hidden")
+    h.lua("ns.db.unlocked = true; ns.ApplyAll()")
+    ok(h.lua("return SalusNovusRogue_ghostlyStrike:IsShown() and SalusNovusRogue_rupture:IsShown()"), "unlocked: shown to be placed")
+    h.lua("ns.db.unlocked = false; ns.ApplyAll()")
+    ok(h.lua("return not SalusNovusRogue_ghostlyStrike:IsShown()"), "locked again: hidden")
+    # a pooled frame handed to Sprint keeps its hook but is no longer ours
+    h.lua("__sp3 = __item('BuffIconCooldownViewer', 109, 2983); __gs.cooldownID = 109; __sp3.cooldownID = 106; BuffIconCooldownViewer:RefreshData()")
+    h.lua("__gs.auraInstanceID = 9; __gs:OnAuraInstanceInfoSet(2983, 9)")
+    ok(h.lua("return not SalusNovusRogue_ghostlyStrike:IsShown()"), "an aura on the frame now showing Sprint doesn't show Ghostly Strike")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue (Alex, 2026-11-13): a size per ability -- one icon resizes about its centre, the others keep 40; Blizzard's icon and a weapon follow; clamped; the page has a stepper each, greyed while unticked; snapping uses the real sizes", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua("__wt[16] = 135274; __w.mh = true; __w.mhExp = 600000; __w.mhCh = 10; ns.ApplyAll()")
+    h.lua("__c0x, __c0y = SalusNovusRogue_rupture:GetCenter(); ns.db.rogue.size.rupture = 60; ns.db.rogue.size.mainHand = 24; ns.ApplyAll()")
+    eq(nums(h.lua("return { SalusNovusRogue_rupture:GetSize() }")), [60.0, 60.0], "Rupture at 60")
+    eq(nums(h.lua("return { __rup:GetSize() }")), [60.0, 60.0], "Blizzard's icon fills it")
+    eq(nums(h.lua("local x, y = SalusNovusRogue_rupture:GetCenter() return { x - __c0x, y - __c0y }")), [0.0, 0.0], "about its centre")
+    eq(nums(h.lua("return { SalusNovusRogue_sliceAndDice:GetSize() }")), [40.0, 40.0], "the others keep 40")
+    eq(nums(h.lua("return { SalusNovusRogue_mainHand:GetSize() }")), [24.0, 24.0], "the main hand at 24")
+    h.lua("ns.db.rogue.size.rupture = 500; ns.db.rogue.size.garrote = 'junk'; ns.ApplyAll()")
+    eq(float(h.lua("return SalusNovusRogue_rupture:GetWidth()")), 96.0, "clamped to 96")
+    eq(int(h.lua("return ns.Rogue.SizeOf('garrote')")), 40, "junk reads as the default")
+    # snapping beside a bigger icon: edge to edge from its real width
+    h.lua("""
+        ns.db.rogue.size.rupture = 60; ns.db.unlocked = true; ns.ApplyAll(); ns.ShowAlignGrid(false)
+        local a, b = SalusNovusRogue_rupture, SalusNovusRogue_sliceAndDice
+        a:ClearAllPoints() a:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', 500, 500)
+        b:ClearAllPoints() b:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', 549.6, 500.4)   -- (other anchors' edges pull to 550.7 and 552.7)
+        ns.SnapMovable(b)
+    """)
+    eq(nums(h.lua("return { SalusNovusRogue_sliceAndDice:GetCenter() }")), [550.0, 500.0], "40 beside 60: centres 50 apart")
+    h.lua("ns.db.unlocked = false; ns.ApplyAll()")
+    open_options(h)
+    h.lua("ns.Options.SelectPage('rogue')")
+    eq(int(h.lua("local n = 0 for _ in pairs(ns.Options.rogueSizeRows) do n = n + 1 end return n")), 11, "a size stepper per ability")
+    eq(str(h.lua("return ns.Options.rogueSizeRows.rupture.label:GetText()")), "Rupture", "labelled by the ability")
+    h.lua("ns.db.rogue.track.garrote = false; ns.Options.Refresh()")
+    ok(h.lua("""for _, w in ipairs(ns.Options.widgets) do
+            if w.__kind == 'stepper' and w.__get and w.__min == 16 and w:GetParent() == ns.Options.rogueSizeRows.garrote then
+                return w:IsEnabled() == false end end return 'none'"""), "Garrote's size greyed while unticked")
+    eq(int(h.lua("return #W.anchorCycles")), 0, "no anchor cycles")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue (Alex, 2026-11-13): an aura takes only a Tracked Buffs icon -- Ghostly Strike's Essential icon (its cooldown) stays in Blizzard's row; Blade Flurry and Adrenaline Rush are buffs too (Alex, 2026-11-14)", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua("""
+        __gsCD = __item("EssentialCooldownViewer", 110, 14278)
+        __arBuff = __item("BuffIconCooldownViewer", 111, 13750)
+        EssentialCooldownViewer:RefreshData(); BuffIconCooldownViewer:RefreshData()
+    """)
+    ok(h.lua("return __gsCD:GetParent() == EssentialCooldownViewer"), "Ghostly Strike's cooldown icon stays in Blizzard's Cooldown Manager")
+    ok(h.lua("return ns.Rogue.found.ghostlyStrike == nil"), "and doesn't count as found")
+    ok(h.lua("return __arBuff:GetParent() == SalusNovusRogue_adrenalineRush"), "Adrenaline Rush's buff icon is taken")
+    h.lua("__gsBuff = __item('BuffIconCooldownViewer', 112, 14278); __arCD = __item('UtilityCooldownViewer', 113, 13750); BuffIconCooldownViewer:RefreshData(); UtilityCooldownViewer:RefreshData()")
+    ok(h.lua("return __gsBuff:GetParent() == SalusNovusRogue_ghostlyStrike and __gsCD:GetParent() == EssentialCooldownViewer"), "the Tracked Buffs one is ours, the cooldown stays theirs")
+    ok(h.lua("return __arCD:GetParent() == UtilityCooldownViewer"), "Adrenaline Rush's cooldown stays in Blizzard's row")
+    open_options(h)
+    h.lua("ns.Options.SelectPage('rogue')")
+    eq(str(h.lua("return ns.Options.rogueRows.bladeFlurry.label:GetText()")), "Blade Flurry  (not in Tracked Buffs)", "a buff names Tracked Buffs")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue (Alex, 2026-11-13): the duration shows tenths below 5 s by default -- on Blizzard's held icons and the weapons; the setting changes it, 0 is off; a released icon gets Blizzard's own threshold back", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua("__wt[16] = 135274; __w.mh = true; __w.mhExp = 600000; __w.mhCh = 10; ns.ApplyAll()")
+    eq(float(h.lua("return __snd.Cooldown:GetCountdownMillisecondsThreshold()")), 5.0, "held icon: tenths under 5 s")
+    eq(float(h.lua("return SalusNovusRogue_mainHand.cd:GetCountdownMillisecondsThreshold()")), 5.0, "weapon too")
+    h.lua("ns.db.rogue.decimals = 2; ns.ApplyAll()")
+    eq(float(h.lua("return __rup.Cooldown:GetCountdownMillisecondsThreshold()")), 2.0, "set to 2 s")
+    h.lua("ns.db.rogue.decimals = 0; ns.ApplyAll()")
+    eq(float(h.lua("return __rup.Cooldown:GetCountdownMillisecondsThreshold()")), 0.0, "0: no decimals")
+    eq(float(h.lua("return __sprint.Cooldown:GetCountdownMillisecondsThreshold()")), 0.0, "Sprint (not ours) untouched")
+    # Blizzard's own value comes back when we let go
+    h.lua("ns.db.rogue.decimals = 5; __gs = __item('BuffIconCooldownViewer', 120, 14278); __gs.Cooldown:SetCountdownMillisecondsThreshold(3); BuffIconCooldownViewer:RefreshData()")
+    eq(float(h.lua("return __gs.Cooldown:GetCountdownMillisecondsThreshold()")), 5.0, "ours while held")
+    h.lua("ns.db.rogue.track.ghostlyStrike = false; ns.ApplyAll()")
+    eq(float(h.lua("return __gs.Cooldown:GetCountdownMillisecondsThreshold()")), 3.0, "Blizzard's 3 s back")
+    open_options(h)
+    h.lua("ns.Options.SelectPage('rogue')")
+    eq(str(h.lua("return ns.Options.rogueDecimalsRow.label:GetText()")), "Decimals below", "the setting's row")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue (Alex, 2026-11-14): Eureka! is an on-you buff -- ticked by default, taken from Tracked Buffs, shown only while up", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua("""
+        __spellNames[1259812] = "Eureka!"
+        __eu = __item("BuffIconCooldownViewer", 130, 1259812)
+        BuffIconCooldownViewer:RefreshData()
+    """)
+    ok(h.lua("return ns.Rogue.Tracked('eureka')"), "ticked by default")
+    ok(h.lua("return __eu:GetParent() == SalusNovusRogue_eureka"), "its Tracked Buffs icon is ours")
+    ok(h.lua("return not SalusNovusRogue_eureka:IsShown()"), "not up: hidden")
+    h.lua("__eu.auraInstanceID = 3; __eu:OnAuraInstanceInfoSet(1259812, 3)")
+    ok(h.lua("return SalusNovusRogue_eureka:IsShown()"), "up: shown")
+    open_options(h)
+    h.lua("ns.Options.SelectPage('rogue')")
+    eq(str(h.lua("return ns.Options.rogueRows.eureka.label:GetText()")), "Eureka!", "a checkbox on the page")
+    eq(h.errors(), [], "errors")
+
+
+@test("rogue (Alex, 2026-11-15): clicking a weapon icon opens a tray of the bag's poisons above it -- best rank first, stacks summed; each button is a secure macro that puts that poison on that hand; one tray at a time; a pick, combat or unlock closes it; never opened in combat", "rogue")
+def _():
+    h = fresh()
+    rogue(h)
+    h.lua("""
+        __bags = { [0] = {
+            [1] = { itemID = 6947, stackCount = 5, iconFileID = 501 },     -- Instant Poison
+            [2] = { itemID = 2589, stackCount = 7, iconFileID = 12 },      -- linen: not a poison
+            [3] = { itemID = 8926, stackCount = 10, iconFileID = 502 },    -- Instant Poison IV
+            [4] = { itemID = 6947, stackCount = 3, iconFileID = 501 },
+            [5] = { itemID = 2892, stackCount = 1, iconFileID = 503 },     -- Deadly Poison
+        } }
+        C_Container = C_Container or {}
+        C_Container.GetContainerNumSlots = function(b) return b == 0 and 16 or 0 end
+        C_Container.GetContainerItemInfo = function(b, s) return __bags[b] and __bags[b][s] end
+        __wt[16] = 135274; __wt[17] = 135275; __w.mh = true; __w.mhExp = 600000; __w.mhCh = 10
+        ns.ApplyAll()
+    """)
+    eq([int(x) for x in h.lua("local o = {} for _, p in ipairs(ns.Rogue.BagPoisons()) do o[#o+1] = p.id end return o").values()],
+       [8926, 6947, 2892], "the poisons only, best rank first")
+    eq(int(h.lua("for _, p in ipairs(ns.Rogue.BagPoisons()) do if p.id == 6947 then return p.count end end")), 8, "stacks summed")
+    h.lua("SalusNovusRogue_mainHand.click:Click()")
+    ok(h.lua("return SalusNovusRogueTray16:IsShown()"), "the main hand's tray opens")
+    eq(str(h.lua("return SalusNovusRoguePoison16_1.macrotext")), "/use item:8926\n/use 16", "a click puts Instant Poison IV on the main hand")
+    eq(str(h.lua("return SalusNovusRoguePoison16_2.count:GetText()")), "8", "its count")
+    ok(h.lua("local _, rel, rp = SalusNovusRogueTray16:GetPoint(1) return rel == SalusNovusRogue_mainHand and rp == 'TOP'"), "above the icon")
+    h.lua("SalusNovusRogue_offHand.click:Click()")
+    ok(h.lua("return SalusNovusRogueTray17:IsShown() and not SalusNovusRogueTray16:IsShown()"), "one tray at a time")
+    eq(str(h.lua("return SalusNovusRoguePoison17_3.macrotext")), "/use item:2892\n/use 17", "the off hand's buttons use 17")
+    # picking one closes it
+    h.lua("local f = SalusNovusRoguePoison17_1:GetScript('PostClick') f(SalusNovusRoguePoison17_1)")
+    ok(h.lua("return not SalusNovusRogueTray17:IsShown()"), "a pick closes the tray")
+    # the bag changes while open: the tray follows
+    h.lua("SalusNovusRogue_mainHand.click:Click(); __bags[0][3] = nil; W.fireEvent('BAG_UPDATE_DELAYED')")
+    ok(h.lua("return SalusNovusRoguePoison16_1.itemID == 6947 and not SalusNovusRoguePoison16_3:IsShown()"), "refilled from the bags")
+    # combat closes it and it won't open in combat
+    h.lua("W.fireEvent('PLAYER_REGEN_DISABLED'); W.inCombat = true")
+    ok(h.lua("return not SalusNovusRogueTray16:IsShown()"), "combat closes it")
+    h.lua("SalusNovusRogue_mainHand.click:Click()")
+    ok(h.lua("return not SalusNovusRogueTray16:IsShown()"), "no opening in combat")
+    h.lua("W.inCombat = false")
+    # unlock: the click layer steps aside so a drag moves the anchor
+    h.lua("SalusNovusRogue_mainHand.click:Click(); ns.db.unlocked = true; ns.ApplyAll()")
+    ok(h.lua("return not SalusNovusRogueTray16:IsShown()"), "unlocking closes it")
+    ok(h.lua("return not SalusNovusRogue_mainHand.click:IsShown()"), "no click layer while unlocked")
+    h.lua("ns.db.unlocked = false; ns.ApplyAll()")
+    ok(h.lua("return SalusNovusRogue_mainHand.click:IsShown()"), "back when locked")
+    # no poisons: says so
+    h.lua("__bags = { [0] = {} }; SalusNovusRogue_mainHand.click:Click()")
+    ok(h.lua("return SalusNovusRogueTray16.empty:IsShown() and not SalusNovusRoguePoison16_1:IsShown()"), "'No poisons'")
+    eq(h.errors(), [], "errors")
+
+
+# ------------------------------------------------------------ group filter
+
+LFGMOCK = r"""
+    __groups = {
+        [1] = { "WARRIOR", "PRIEST" },
+        [2] = { "ROGUE", "MAGE" },
+        [3] = { "PRIEST", "ROGUE", "DRUID" },
+        [4] = { "HUNTER" },
+    }
+    C_LFGList = C_LFGList or {}
+    C_LFGList.GetFilteredSearchResults = function()
+        local r = {}
+        for id = 1, 9 do if __groups[id] then r[#r + 1] = id end end
+        return #r, r
+    end
+    C_LFGList.GetSearchResultInfo = function(id) return __groups[id] and { numMembers = #__groups[id] } end
+    C_LFGList.GetSearchResultPlayerInfo = function(id, i)
+        local g = __groups[id]
+        return g and { classFilename = g[i] }
+    end
+    LFGBrowseUtil_SortSearchResults = function(results) end
+    LFGBrowseFrame = CreateFrame("Frame", "LFGBrowseFrame", UIParent)
+    LFGBrowseFrame:SetSize(480, 570)
+    LFGBrowseFrame:Show()
+    -- Blizzard's own (Blizzard_LFGVanilla_Browse.lua): fetch, sort, draw self.results
+    function LFGBrowseFrame:UpdateResultList()
+        self.totalResults, self.results = C_LFGList.GetFilteredSearchResults()
+        LFGBrowseUtil_SortSearchResults(self.results)
+    end
+    ns.ApplyAll()
+"""
+
+
+def lfg(h):
+    h.lua(LFGMOCK)
+
+
+def listed(h):
+    h.lua("LFGBrowseFrame:UpdateResultList()")
+    return [int(x) for x in h.lua("return LFGBrowseFrame.results").values()]
+
+
+@test("group filter (Alex, 2026-11-21): a class strip beside the Looking For Group window; a click cycles off -> has -> lacks -> off, a right click clears; HAS keeps only groups with that class (several: all of them), LACKS drops groups with it; shown/total", "groupfilter")
+def _():
+    h = fresh()
+    lfg(h)
+    ok(h.lua("return SalusNovusGroupFilter:IsShown() and select(2, SalusNovusGroupFilter:GetPoint(1)) == LFGBrowseFrame and select(3, SalusNovusGroupFilter:GetPoint(1)) == 'BOTTOM'"), "docked under the window")
+    eq(listed(h), [1, 2, 3, 4], "no filter: everything")
+    h.lua("SalusNovusGroupFilterPRIEST:Click('LeftButton')")
+    eq(str(h.lua("return ns.GroupFilter.State('PRIEST')")), "has", "one click: has")
+    eq(listed(h), [1, 3], "has a priest")
+    eq(str(h.lua("return SalusNovusGroupFilter.count:GetText()")), "2/4", "shown/total")
+    h.lua("SalusNovusGroupFilterROGUE:Click('LeftButton')")
+    eq(listed(h), [3], "a priest AND a rogue")
+    h.lua("SalusNovusGroupFilterROGUE:Click('LeftButton')")
+    eq(str(h.lua("return ns.GroupFilter.State('ROGUE')")), "lacks", "two clicks: lacks")
+    eq(listed(h), [1], "a priest and no rogue")
+    ok(h.lua("return SalusNovusGroupFilterROGUE.icon:IsDesaturated() and SalusNovusGroupFilterROGUE.mark:IsShown()"), "lacks: greyed with a mark")
+    h.lua("SalusNovusGroupFilterROGUE:Click('LeftButton')")
+    ok(h.lua("return ns.GroupFilter.State('ROGUE') == nil"), "three clicks: off")
+    h.lua("SalusNovusGroupFilterPRIEST:Click('RightButton')")
+    ok(h.lua("return ns.GroupFilter.State('PRIEST') == nil"), "a right click clears")
+    eq(listed(h), [1, 2, 3, 4], "all back")
+    ok(h.lua("return not SalusNovusGroupFilterReset:IsShown()"), "no Reset with nothing set")
+    eq(h.errors(), [], "errors")
+
+
+@test("group filter: a change re-runs Blizzard's list at once; Reset clears all; saved; a group with an unreadable member is KEPT, never hidden on a guess; the QoL switch off passes everything and hides the strip", "groupfilter")
+def _():
+    h = fresh()
+    lfg(h)
+    h.lua("LFGBrowseFrame:UpdateResultList(); SalusNovusGroupFilterMAGE:Click('LeftButton')")
+    eq([int(x) for x in h.lua("return LFGBrowseFrame.results").values()], [2], "the click refiltered on its own")
+    eq(str(h.lua("return ns.db.groupFilter.classes.MAGE")), "has", "saved")
+    # an unreadable member: kept either way
+    h.lua("__groups[5] = { 'WARRIOR', W.secretString() }; __groups[6] = { 'PRIEST', nil, 'ROGUE' }; __groups[6].n = 3")
+    h.lua("C_LFGList.GetSearchResultInfo = function(id) local g = __groups[id] return g and { numMembers = g.n or #g } end")
+    eq(listed(h), [2, 5, 6], "unreadable groups kept")
+    h.lua("SalusNovusGroupFilterMAGE:Click('LeftButton')")   # -> lacks
+    eq(listed(h), [1, 3, 4, 5, 6], "kept under lacks too")
+    h.lua("SalusNovusGroupFilterReset:Click()")
+    ok(h.lua("for _, c in ipairs(ns.GroupFilter.CLASSES) do if ns.GroupFilter.State(c) then return false end end return true"), "Reset clears all")
+    h.lua("SalusNovusGroupFilterDRUID:Click('LeftButton'); ns.db.modules.qol = false; ns.ApplyAll()")
+    eq(listed(h), [1, 2, 3, 4, 5, 6], "QoL off: everything")
+    ok(h.lua("return not SalusNovusGroupFilter:IsShown()"), "and no strip")
+    h.lua("ns.db.modules.qol = true; ns.ApplyAll()")
+    eq(listed(h), [3, 5, 6], "back on: the druid filter again (unreadable groups still kept)")
+    # corrupt saved values read as off
+    h.lua("ns.db.groupFilter.classes = { DRUID = 'junk' }; ns.ApplyAll()")
+    eq(listed(h), [1, 2, 3, 4, 5, 6], "junk reads as off")
+    eq(h.errors(), [], "errors")
+
+
+@test("group filter (Alex, 2026-11-21): delisted groups never show -- dropped from a search with or without class filters, and one that delists while the window is open goes at once; QoL off: Blizzard's greyed rows again", "groupfilter")
+def _():
+    h = fresh()
+    lfg(h)
+    h.lua("""
+        __delisted = { [2] = true }
+        C_LFGList.GetSearchResultInfo = function(id)
+            local g = __groups[id]
+            return g and { numMembers = #g, isDelisted = __delisted[id] or false }
+        end
+    """)
+    eq(listed(h), [1, 3, 4], "no class filter: the delisted one is gone")
+    h.lua("SalusNovusGroupFilterPRIEST:Click('LeftButton')")
+    eq(listed(h), [1, 3], "with a filter too")
+    h.lua("SalusNovusGroupFilterPRIEST:Click('RightButton'); LFGBrowseFrame:UpdateResultList()")
+    h.lua("__delisted[3] = true; W.fireEvent('LFG_LIST_SEARCH_RESULT_UPDATED', 3)")
+    eq([int(x) for x in h.lua("return LFGBrowseFrame.results").values()], [1, 4], "delisted while open: dropped at once")
+    h.lua("__n = 0; local u = LFGBrowseFrame.UpdateResultList; LFGBrowseFrame.UpdateResultList = function(f) __n = __n + 1 return u(f) end")
+    h.lua("W.fireEvent('LFG_LIST_SEARCH_RESULT_UPDATED', 1)")
+    eq(int(h.lua("return __n")), 0, "an update that isn't a delist doesn't redraw the list")
+    h.lua("ns.db.modules.qol = false; ns.ApplyAll()")
+    eq(listed(h), [1, 2, 3, 4], "QoL off: Blizzard's own list")
+    eq(h.errors(), [], "errors")
+
+
+@test("group filter (Alex, 2026-11-22): a secret isDelisted is never compared (it threw in game) -- the group stays, no error", "groupfilter")
+def _():
+    h = fresh()
+    lfg(h)
+    h.lua("""
+        C_LFGList.GetSearchResultInfo = function(id)
+            local g = __groups[id]
+            return g and { numMembers = #g, isDelisted = W.secret(true) }
+        end
+    """)
+    eq(listed(h), [1, 2, 3, 4], "can't read it: all kept")
+    h.lua("W.fireEvent('LFG_LIST_SEARCH_RESULT_UPDATED', 2)")
+    ok(h.lua("return ns.GroupFilter.Delisted(2) == false"), "reads as not delisted")
+    eq(h.errors(), [], "errors")
+
+
+ROLEMOCK = r"""
+    -- { class, assignedRole, lfgRoles (a solo listing's ticked roles) }
+    __rg = {
+        [1] = { { "WARRIOR", "TANK" }, { "PRIEST", "HEALER" } },
+        [2] = { { "ROGUE", "DAMAGER" }, { "MAGE", "DAMAGER" } },
+        [3] = { { "PRIEST", "HEALER" }, { "ROGUE", "DAMAGER" }, { "DRUID", "NONE" } },
+        [4] = { { "HUNTER", "NONE", { dps = true } } },
+        [5] = { { "WARRIOR", "NONE", { tank = true, dps = true } } },
+        [6] = { { "PALADIN", "HEALER" }, { "WARRIOR", W.secretString() } },
+        [7] = { { W.secretString(), "DAMAGER" }, { "ROGUE", "DAMAGER" } },
+    }
+    __groups = {}
+    for id, g in pairs(__rg) do __groups[id] = {} for i, m in ipairs(g) do __groups[id][i] = m[1] end end
+    C_LFGList.GetSearchResultInfo = function(id) return __rg[id] and { numMembers = #__rg[id] } end
+    C_LFGList.GetSearchResultPlayerInfo = function(id, i)
+        local m = __rg[id] and __rg[id][i]
+        return m and { classFilename = m[1], assignedRole = m[2], lfgRoles = m[3] }
+    end
+"""
+
+
+@test("group filter (Alex, 2026-11-24): Tank and Healer after the classes, cycling the same way -- HAS keeps groups with one, LACKS groups without; a solo listing counts the roles it ticked; a member with no role or a secret one keeps the group; classes and roles read apart; Reset clears them; saved", "groupfilter")
+def _():
+    h = fresh()
+    lfg(h)
+    h.lua(ROLEMOCK)
+    ok(h.lua("local _, _, _, xd = SalusNovusGroupFilterDRUID:GetPoint(1) local _, _, _, xt = SalusNovusGroupFilterTANK:GetPoint(1) local _, _, _, xh = SalusNovusGroupFilterHEALER:GetPoint(1) return xt > xd + 30 and xh > xt"), "Tank, Healer right of the classes")
+    ok(h.lua("local x = select(4, SalusNovusGroupFilterHEALER:GetPoint(1)) return x + 30 <= select(4, SalusNovusGroupFilterReset:GetPoint(1)) and SalusNovusGroupFilter:GetWidth() >= x + 30"), "inside the strip, left of Reset")
+    eq(listed(h), [1, 2, 3, 4, 5, 6, 7], "no filter")
+    h.lua("SalusNovusGroupFilterTANK:Click('LeftButton')")
+    eq(str(h.lua("return ns.db.groupFilter.roles.TANK")), "has", "saved")
+    eq(listed(h), [1, 3, 5, 6], "has a tank (3, 6: a role unknown, kept; 5: ticked tank solo)")
+    h.lua("SalusNovusGroupFilterHEALER:Click('LeftButton')")
+    eq(listed(h), [1, 3, 6], "a tank AND a healer")
+    h.lua("SalusNovusGroupFilterHEALER:Click('RightButton'); SalusNovusGroupFilterTANK:Click('LeftButton')")
+    eq(str(h.lua("return ns.GroupFilter.State('TANK')")), "lacks", "two clicks: lacks")
+    eq(listed(h), [2, 3, 4, 6, 7], "no tank (still needs one)")
+    ok(h.lua("return SalusNovusGroupFilterTANK.icon:IsDesaturated() and SalusNovusGroupFilterTANK.mark:IsShown()"), "lacks: greyed with a mark")
+    # a class and a role together; 7's classes can't be read but its roles can
+    h.lua("SalusNovusGroupFilterTANK:Click('RightButton'); SalusNovusGroupFilterTANK:Click('LeftButton'); SalusNovusGroupFilterPRIEST:Click('LeftButton')")
+    eq(listed(h), [1, 3], "a priest and a tank (7 dropped on its readable roles)")
+    eq(str(h.lua("return SalusNovusGroupFilter.count:GetText()")), "2/7", "shown/total")
+    h.lua("SalusNovusGroupFilterReset:Click()")
+    ok(h.lua("return ns.GroupFilter.State('TANK') == nil and ns.GroupFilter.State('PRIEST') == nil"), "Reset clears roles too")
+    eq(listed(h), [1, 2, 3, 4, 5, 6, 7], "all back")
+    h.lua("ns.db.groupFilter.roles = { HEALER = 'junk' }; ns.db.groupFilter.classes = 'junk'; ns.ApplyAll()")
+    eq(listed(h), [1, 2, 3, 4, 5, 6, 7], "junk reads as off")
+    eq(h.errors(), [], "errors")
+
+
+# ------------------------------------------------------------ food bars
+
+FOODMOCK = r"""
+    __bags = { [0] = {
+        [1] = { itemID = 4540, stackCount = 4, iconFileID = 601 },      -- Tough Hunk of Bread (heals least)
+        [2] = { itemID = 2589, stackCount = 7, iconFileID = 12 },       -- linen: not food
+        [3] = { itemID = 8952, stackCount = 10, iconFileID = 602 },     -- Roasted Quail
+        [4] = { itemID = 20452, stackCount = 6, iconFileID = 603 },     -- Smoked Desert Dumplings: Well Fed
+        [5] = { itemID = 8952, stackCount = 4, iconFileID = 602 },
+        [6] = { itemID = 22895, stackCount = 2, iconFileID = 604 },     -- Conjured Cinnamon Roll: level 55, heals most
+    } }
+    C_Container = C_Container or {}
+    C_Container.GetContainerNumSlots = function(b) return b == 0 and 16 or 0 end
+    C_Container.GetContainerItemInfo = function(b, s) return __bags[b] and __bags[b][s] end
+    UnitLevel = function() return 50 end
+"""
+
+
+def food(h):
+    h.lua(FOODMOCK)
+    h.lua("W.fireEvent('BAG_UPDATE_DELAYED')")
+
+
+def shown_ids(h, key):
+    return [int(x) for x in h.lua("""
+        local o = {}
+        for _, b in ipairs(ns.FoodBar.bars['%s'].btns) do
+            if b:IsShown() then o[#o + 1] = b.itemID end
+        end
+        return o""" % key).values()]
+
+
+@test("food bar (Alex, 2026-11-22): all the bags' food on one bar, Well Fed food marked with a gold corner; stacks summed, best heal first, food your level can't eat greyed at the end; drinks and non-food left off; shown all the time, 'No food' when empty", "foodbar")
+def _():
+    h = fresh()
+    food(h)
+    ok(h.lua("return SalusNovusFoodBar_food:IsShown() and rawget(_G, 'SalusNovusFoodBar_wellFed') == nil"), "one bar")
+    eq(shown_ids(h, "food"), [20452, 8952, 4540, 22895], "best first (dumplings tie the quail: Well Fed wins the tie); level 55 roll last (player 50)")
+    ok(h.lua("return SalusNovusFood_food_1.wf:IsShown() and not SalusNovusFood_food_2.wf:IsShown()"), "Well Fed: gold corner, plain food none")
+    eq(str(h.lua("return SalusNovusFood_food_2.count:GetText()")), "14", "stacks summed")
+    ok(h.lua("return SalusNovusFood_food_4.icon:IsDesaturated() and not SalusNovusFood_food_1.icon:IsDesaturated()"), "too high level: greyed")
+    ok(h.lua("return not SalusNovusFoodBar_food.empty:IsShown()"), "no 'empty' text with food")
+    # the dumplings eaten: a plain food takes the slot, its corner goes
+    h.lua("__bags[0][4] = nil; W.fireEvent('BAG_UPDATE_DELAYED')")
+    ok(h.lua("return SalusNovusFood_food_1.itemID == 8952 and not SalusNovusFood_food_1.wf:IsShown()"), "a reused button drops the corner")
+    # everything eaten: still shown, says so
+    h.lua("__bags[0] = {}; W.fireEvent('BAG_UPDATE_DELAYED')")
+    eq(shown_ids(h, "food"), [], "eaten: gone")
+    ok(h.lua("return SalusNovusFoodBar_food:IsShown() and SalusNovusFoodBar_food.empty:IsShown()"), "still shown, 'No food'")
+    # level unreadable: never greyed on a guess
+    h.lua(FOODMOCK)
+    h.lua("UnitLevel = function() return W.secretNumber() end; W.fireEvent('BAG_UPDATE_DELAYED')")
+    eq(shown_ids(h, "food"), [22895, 20452, 8952, 4540], "unreadable level: everything eatable, best first")
+    ok(h.lua("return not SalusNovusFood_food_1.icon:IsDesaturated()"), "and none greyed")
+    eq(h.errors(), [], "errors")
+
+
+@test("food bar: in combat a bag change only recounts (secure buttons can't move): an eaten-out stack reads 0, greyed; the layout lands when combat ends; QoL or the switch off hides them; size setting", "foodbar")
+def _():
+    h = fresh()
+    food(h)
+    h.lua("W.inCombat = true; __bags[0][1] = nil; __bags[0][3].stackCount = 9; W.fireEvent('BAG_UPDATE_DELAYED')")
+    eq(shown_ids(h, "food"), [20452, 8952, 4540, 22895], "no re-layout in combat")
+    eq(str(h.lua("return SalusNovusFood_food_2.count:GetText()")), "13", "counts follow")
+    ok(h.lua("return SalusNovusFood_food_3.count:GetText() == '0' and SalusNovusFood_food_3.icon:IsDesaturated()"), "eaten out: 0, greyed")
+    h.lua("W.inCombat = false; W.fireEvent('PLAYER_REGEN_ENABLED')")
+    eq(shown_ids(h, "food"), [20452, 8952, 22895], "laid out after combat")
+    h.lua("ns.db.foodBar.size = 40; ns.ApplyAll()")
+    eq(float(h.lua("return SalusNovusFood_food_1:GetWidth()")), 40.0, "icon size")
+    h.lua("ns.db.foodBar.size = 'junk'; ns.ApplyAll()")
+    eq(float(h.lua("return SalusNovusFood_food_1:GetWidth()")), 32.0, "junk size: default")
+    h.lua("ns.db.foodBar.enabled = false; ns.ApplyAll()")
+    ok(h.lua("return not SalusNovusFoodBar_food:IsShown()"), "switch off: hidden")
+    h.lua("ns.db.foodBar.enabled = true; ns.db.modules.qol = false; ns.ApplyAll()")
+    ok(h.lua("return not SalusNovusFoodBar_food:IsShown()"), "QoL off: hidden")
+    eq(h.errors(), [], "errors")
+
+
+# ------------------------------------------------------------ trinket rack
+
+TRINKMOCK = r"""
+    -- 11815 Hand of Justice, 11810 Force of Will, 13965 Blackhand's Breadth,
+    -- 18820 Talisman of Ephemeral Power; 2589 linen (not a trinket)
+    __trink = { [11815] = true, [11810] = true, [13965] = true, [18820] = true }
+    __ilvl = { [11815] = 58, [11810] = 58, [13965] = 63, [18820] = 66 }
+    __eq = { [13] = 11815, [14] = 11810 }
+    __bags = { [0] = {
+        [1] = { itemID = 2589, stackCount = 7, hyperlink = 'link:2589' },
+        [2] = { itemID = 13965, stackCount = 1, hyperlink = 'link:13965' },
+        [4] = { itemID = 18820, stackCount = 1, hyperlink = 'link:18820' },
+    } }
+    __cd, __equips = {}, {}
+    C_Container = C_Container or {}
+    C_Container.GetContainerNumSlots = function(b) return b == 0 and 16 or 0 end
+    C_Container.GetContainerItemInfo = function(b, s) return __bags[b] and __bags[b][s] end
+    C_Container.GetItemCooldown = function(id) local c = __cd[id] if c then return c[1], c[2], 1 end return 0, 0, 1 end
+    C_Item = C_Item or {}
+    C_Item.GetItemInfoInstant = function(id)
+        return id, 'Armor', 'Misc', __trink[id] and 'INVTYPE_TRINKET' or '', 1, 4, 0
+    end
+    C_Item.GetDetailedItemLevelInfo = function(link) return __ilvl[tonumber(link:match('%d+'))] end
+    C_Item.GetItemIconByID = function(id) return 2000 + id end
+    C_Item.EquipItemByName = function(item, slot) __equips[#__equips + 1] = tostring(item) .. '>' .. slot end
+    GetInventoryItemID = function(u, s) return __eq[s] end
+    GetInventoryItemLink = function(u, s) return __eq[s] and ('link:' .. __eq[s]) end
+"""
+
+
+def trink(h):
+    h.lua(TRINKMOCK)
+    h.lua("W.fireEvent('BAG_UPDATE_DELAYED')")
+
+
+def rack_ids(h):
+    return [int(x) for x in h.lua("""
+        local o = {}
+        for _, b in ipairs(SalusNovusTrinketRack.btns) do
+            if b:IsShown() then o[#o + 1] = b.itemID end
+        end
+        return o""").values()]
+
+
+def equips(h):
+    return [str(x) for x in (h.lua("return __equips") or {}).values()]
+
+
+@test("trinket rack (Alex, 2026-11-25): every trinket carried on one bar, the equipped ones first (top, bottom), gold-edged with their slot number, then the bags' by item level; non-trinkets left off; 'No trinkets' when empty", "trinketrack")
+def _():
+    h = fresh()
+    trink(h)
+    ok(h.lua("return SalusNovusTrinketRack:IsShown()"), "shown")
+    eq(rack_ids(h), [11815, 11810, 18820, 13965], "equipped top, bottom; then bags best item level first")
+    eq(str(h.lua("return SalusNovusTrinket_1.num:GetText()")), "1", "top slot: 1")
+    eq(str(h.lua("return SalusNovusTrinket_2.num:GetText()")), "2", "bottom slot: 2")
+    eq(str(h.lua("return SalusNovusTrinket_3.num:GetText()")), "", "a bag trinket: no number")
+    ok(h.lua("return SalusNovusTrinket_1.on and SalusNovusTrinket_2.on and not SalusNovusTrinket_3.on"), "equipped highlighted, bags not")
+    ok(h.lua("local r, g = SalusNovusTrinket_1.edge:GetVertexColor() local r3 = SalusNovusTrinket_3.edge:GetVertexColor() return r > 0.9 and g > 0.7 and r3 == 0"), "gold edge vs black")
+    # nothing equipped, nothing in the bags
+    h.lua("__eq = {}; __bags = { [0] = {} }; W.fireEvent('PLAYER_EQUIPMENT_CHANGED', 13)")
+    eq(rack_ids(h), [], "none")
+    ok(h.lua("return SalusNovusTrinketRack:IsShown() and SalusNovusTrinketRack.empty:IsShown()"), "still shown, 'No trinkets'")
+    eq(h.errors(), [], "errors")
+
+
+@test("trinket rack: a left click equips in the top slot, a right click in the bottom one (the equipped one moves over); a click on its own slot does nothing; in combat the click waits for combat to end (last per slot wins), said once", "trinketrack")
+def _():
+    h = fresh()
+    trink(h)
+    h.lua("SalusNovusTrinket_3:Click('LeftButton')")
+    eq(equips(h), ["link:18820>13"], "left: top")
+    h.lua("SalusNovusTrinket_4:Click('RightButton')")
+    eq(equips(h)[-1], "link:13965>14", "right: bottom")
+    h.lua("SalusNovusTrinket_2:Click('LeftButton')")
+    eq(equips(h)[-1], "link:11810>13", "the bottom one moves to the top")
+    h.lua("__equips = {}; SalusNovusTrinket_1:Click('LeftButton'); SalusNovusTrinket_2:Click('RightButton')")
+    eq(equips(h), [], "already in that slot: nothing")
+    # in combat
+    h.lua("W.inCombat = true; SalusNovusTrinket_3:Click('LeftButton'); SalusNovusTrinket_4:Click('LeftButton'); SalusNovusTrinket_3:Click('RightButton')")
+    eq(equips(h), [], "nothing equipped in combat")
+    eq(len([p for p in h.printed() if "combat ends" in p]), 1, "said once")
+    h.lua("W.inCombat = false; W.fireEvent('PLAYER_REGEN_ENABLED')")
+    eq(equips(h), ["link:13965>13", "link:18820>14"], "after combat: the last click per slot")
+    h.lua("__equips = {}; W.fireEvent('PLAYER_REGEN_ENABLED')")
+    eq(equips(h), [], "the queue is spent")
+    eq(h.errors(), [], "errors")
+
+
+@test("trinket rack: cooldowns show (equipped and bagged) and follow BAG_UPDATE_COOLDOWN; a secret cooldown goes to the frame unread, no error; the switch and QoL off hide it; size setting", "trinketrack")
+def _():
+    h = fresh()
+    trink(h)
+    h.lua("""
+        __set = {}
+        for i, b in ipairs(SalusNovusTrinketRack.btns) do
+            b.cd.SetCooldown = function(self, s, d) __set[i] = tostring(s) .. '/' .. tostring(d) end
+        end
+        __cd[11815] = { 100, 120 }; __cd[18820] = { 200, 30 }
+        W.fireEvent('BAG_UPDATE_COOLDOWN')
+    """)
+    eq(str(h.lua("return __set[1]")), "100/120", "equipped trinket on cooldown")
+    eq(str(h.lua("return __set[3]")), "200/30", "bag trinket on cooldown")
+    eq(str(h.lua("return __set[2]")), "0/0", "ready: cleared")
+    h.lua("__cd[11815] = { W.secretNumber(), W.secretNumber() }; W.fireEvent('SPELL_UPDATE_COOLDOWN')")
+    ok(h.lua("return __set[1] ~= '100/120'"), "a secret cooldown still reaches the frame")
+    h.lua("ns.db.trinketRack.size = 40; ns.ApplyAll()")
+    eq(float(h.lua("return SalusNovusTrinket_1:GetWidth()")), 40.0, "icon size")
+    h.lua("ns.db.trinketRack.size = 'junk'; ns.ApplyAll()")
+    eq(float(h.lua("return SalusNovusTrinket_1:GetWidth()")), 32.0, "junk size: default")
+    h.lua("ns.db.trinketRack.enabled = false; ns.ApplyAll()")
+    ok(h.lua("return not SalusNovusTrinketRack:IsShown()"), "switch off: hidden")
+    h.lua("ns.db.trinketRack.enabled = true; ns.db.modules.qol = false; ns.ApplyAll()")
+    ok(h.lua("return not SalusNovusTrinketRack:IsShown()"), "QoL off: hidden")
+    eq(h.errors(), [], "errors")
+
+
+# ------------------------------------------------------------ raid checklist
+
+RAIDMOCK = r"""
+    -- class, subclass, name: 13444 Major Mana Potion (0/1), 13454 Greater Arcane
+    -- Elixir (0/2), 13512 Flask of Supreme Power (0/3), 13931 Nightfin Soup (0/5),
+    -- 14047 Runecloth (7/5), 18820 Talisman of Ephemeral Power (4/0, a trinket),
+    -- 3928 Superior Healing Potion (0/1)
+    __info = {
+        [13444] = { 0, 1, 'Major Mana Potion', '' },
+        [3928]  = { 0, 1, 'Superior Healing Potion', '' },
+        [13454] = { 0, 2, 'Greater Arcane Elixir', '' },
+        [13512] = { 0, 3, 'Flask of Supreme Power', '' },
+        [13931] = { 0, 5, 'Nightfin Soup', '' },
+        [14047] = { 7, 5, 'Runecloth', '' },
+        [18820] = { 4, 0, 'Talisman of Ephemeral Power', 'INVTYPE_TRINKET' },
+    }
+    __byName = {}
+    for id, i in pairs(__info) do __byName[i[3]] = id end
+    __cached = { [13444] = true, [13454] = true, [13512] = true, [14047] = true, [18820] = true, [3928] = true, [13931] = true }
+    __bags = { [0] = {
+        [1] = { itemID = 13444, stackCount = 5 },
+        [2] = { itemID = 13444, stackCount = 5 },
+        [3] = { itemID = 13512, stackCount = 1 },
+        [4] = { itemID = 14047, stackCount = 20 },
+        [5] = { itemID = 3928, stackCount = 2 },
+    } }
+    __eq = { [13] = 18820 }
+    C_Container = C_Container or {}
+    C_Container.GetContainerNumSlots = function(b) return b == 0 and 16 or 0 end
+    C_Container.GetContainerItemInfo = function(b, s) return __bags[b] and __bags[b][s] end
+    C_Item = C_Item or {}
+    C_Item.GetItemInfoInstant = function(x)
+        local id = type(x) == 'number' and x or (__cached[__byName[x] or 0] and __byName[x])
+        local i = id and __info[id]
+        if not i then return nil end
+        return id, 'T', 'S', i[4], 2000 + id, i[1], i[2]
+    end
+    C_Item.GetItemNameByID = function(id) return __cached[id] and __info[id] and __info[id][3] or nil end
+    C_Item.GetItemIconByID = function(id) return 2000 + id end
+    C_Item.RequestLoadItemDataByID = function(id) end
+    GetInventoryItemID = function(u, s) return __eq[s] end
+"""
+
+
+def raid(h, items=None):
+    h.lua(RAIDMOCK)
+    items = items if items is not None else [(13512, 1), (13444, 10), (14047, 20), (18820, 1), (13454, 5), (3928, 5)]
+    h.lua("ns.db.raidChecklist.items = { %s }; ns.db.raidChecklist.ordered = nil" % ", ".join("{ id = %d, need = %d }" % it for it in items))
+    h.lua("W.fireEvent('BAG_UPDATE_DELAYED')")
+
+
+def raid_ids(h):
+    return [int(x) for x in h.lua("local o = {} for i, e in ipairs(ns.RaidChecklist.Status()) do o[i] = e.id end return o").values()]
+
+
+def raid_bar(h):
+    return [int(x) for x in h.lua("""
+        local o = {}
+        for _, b in ipairs(SalusNovusRaidBar.btns) do
+            if b:IsShown() then o[#o + 1] = b.itemID end
+        end
+        return o""").values()]
+
+
+def raid_lines(h):
+    return [str(x) for x in h.lua("""
+        local o = {}
+        for _, ln in ipairs(ns.Options.raidList.lines) do
+            if ln:IsShown() then o[#o + 1] = ln.text:GetText() .. '|' .. ln.have:GetText() .. '|' .. ln.need:GetText() end
+        end
+        return o""").values()]
+
+
+SORTED = [13444, 3928, 13454, 13512, 14047, 18820]   # potions (by name), elixir, flask, trade goods, armor
+
+
+@test("raid checklist (Alex, 2026-12-06): counts come from the bags plus what's equipped; similar items sit together (potions, elixirs, flasks, then trade goods, then gear; by name inside a kind); enough or short per item", "raidchecklist")
+def _():
+    h = fresh()
+    raid(h)
+    st = h.lua("local o = {} for i, e in ipairs(ns.RaidChecklist.Status()) do o[i] = e.id .. ':' .. e.have .. '/' .. e.need .. ':' .. tostring(e.ok) end return o")
+    eq([str(x) for x in st.values()], [
+        "13444:10/10:true", "3928:2/5:false", "13454:0/5:false", "13512:1/1:true", "14047:20/20:true", "18820:1/1:true",
+    ], "sorted by kind, stacks summed, the equipped trinket counted")
+    eq([int(x) for x in h.lua("return { ns.RaidChecklist.Ready() }").values()], [4, 6], "4 of 6 ready")
+    h.lua("ns.RaidChecklist.SetNeed(3928, 3)")
+    ok(h.lua("for _, e in ipairs(ns.RaidChecklist.Status()) do if e.id == 3928 then return e.ok == false end end"), "one short is still short")
+    h.lua("ns.RaidChecklist.SetNeed(3928, 5)")
+    # the order is his now (Alex, 2026-12-08): kept, a name loading later doesn't re-sort
+    ok(h.lua("return ns.RaidChecklist.Move(18820, 1)"), "moved to the top")
+    eq(raid_ids(h), [18820, 13444, 3928, 13454, 13512, 14047], "his order")
+    ok(h.lua("return ns.RaidChecklist.Move(18820, 99)"), "past the end: clamped")
+    eq(raid_ids(h)[-1], 18820, "last")
+    ok(not h.lua("return ns.RaidChecklist.Move(18820, 6)"), "same place: no change")
+    ok(not h.lua("return ns.RaidChecklist.Move(999, 1)"), "not listed: refused")
+    ok(not h.lua("return ns.RaidChecklist.Move(18820, 'x')"), "junk position: refused")
+    h.lua("__cached[3928] = nil; W.fireEvent('BAG_UPDATE_DELAYED'); __cached[3928] = true; W.fireEvent('GET_ITEM_INFO_RECEIVED', 3928)")
+    eq(raid_ids(h), [13444, 3928, 13454, 13512, 14047, 18820], "names loading don't re-sort")
+    # an old list sorted on first read: a name not loaded yet goes after the named ones of its kind
+    h.lua("__cached[13444] = nil")
+    h.lua("ns.db.raidChecklist.items = { { id = 13444, need = 1 }, { id = 3928, need = 1 } }; ns.db.raidChecklist.ordered = nil")
+    eq(raid_ids(h), [3928, 13444], "unnamed after named")
+    ok(h.lua("return ns.db.raidChecklist.ordered == true"), "sorted once, then his")
+    h.lua("__cached[13444] = true")
+    # junk from a hand-edited file is dropped, quantities clamped
+    h.lua("ns.db.raidChecklist.items = { { id = 13444, need = 0 }, 'junk', { id = 'x' }, { id = 13444, need = 3 }, { id = 13512, need = 99999 } }")
+    eq([str(x) for x in h.lua("local o = {} for i, e in ipairs(ns.RaidChecklist.Items()) do o[i] = e.id .. 'x' .. e.need end return o").values()],
+       ["13444x1", "13512x9999"], "junk and duplicates dropped, need clamped 1..9999")
+    h.lua("ns.db.raidChecklist.items = 'junk'")
+    eq(int(h.lua("return #ns.RaidChecklist.Items()")), 0, "a junk list reads empty")
+    eq(h.errors(), [], "errors")
+
+
+@test("raid checklist: add by ID, link, name (the client's cache or a bag item of that name); unknown and already-listed say why; remove; quantities clamp", "raidchecklist")
+def _():
+    h = fresh()
+    raid(h, [])
+    RC = "ns.RaidChecklist"
+    eq(int(h.lua("return " + RC + ".Add('13444')")), 13444, "by ID")
+    eq(int(h.lua("return " + RC + ".Add('|cffffffff|Hitem:13512::::::::60:::::|h[Flask of Supreme Power]|h|r')")), 13512, "by link")
+    eq(int(h.lua("return " + RC + ".Add('  Runecloth ')")), 14047, "by name (cached)")
+    h.lua("__byName['Superior Healing Potion'] = nil")           # the instant lookup misses...
+    eq(int(h.lua("return " + RC + ".Add('superior healing potion')")), 3928, "...a bag item of that name, any case")
+    eq([str(x) for x in h.lua("return { " + RC + ".Add('Nonsense') }").values()], ["unknown"], "unknown: nil, why")
+    eq(str(h.lua("local _, why = " + RC + ".Add('13444') return why")), "listed", "already listed")
+    eq(int(h.lua("return #" + RC + ".Items()")), 4, "four")
+    eq(raid_ids(h), [13444, 3928, 13512, 14047], "each added beside its kind, not at the end")
+    ok(h.lua("return " + RC + ".SetNeed(13444, 12.6) and ns.db.raidChecklist.items[1].need == 13"), "need rounded")
+    ok(h.lua("return " + RC + ".SetNeed(13444, -5) and ns.db.raidChecklist.items[1].need == 1"), "at least 1")
+    ok(not h.lua("return " + RC + ".SetNeed(13444, 'abc')"), "not a number: refused")
+    ok(not h.lua("return " + RC + ".SetNeed(999, 3)"), "not listed: refused")
+    ok(h.lua("return " + RC + ".Remove(13512) and #" + RC + ".Items() == 3"), "removed")
+    ok(not h.lua("return " + RC + ".Remove(13512)"), "already gone")
+    eq(h.errors(), [], "errors")
+
+
+@test("raid bar: one icon per checklist item in checklist order, its count from the bags, red when short, green when enough, greyed at 0; 'empty' text; a click uses the item; in combat counts only, layout after; switch, QoL off, size", "raidchecklist")
+def _():
+    h = fresh()
+    raid(h)
+    ok(h.lua("return SalusNovusRaidBar:IsShown()"), "shown")
+    eq(raid_bar(h), SORTED, "same order as the checklist")
+    eq(str(h.lua("return SalusNovusRaid_2.count:GetText()")), "2", "count")
+    ok(h.lua("local r, g = SalusNovusRaid_2.count:GetTextColor() return r > 0.9 and g < 0.5"), "short: red")
+    ok(h.lua("local r, g = SalusNovusRaid_1.count:GetTextColor() return g > 0.9 and r < 0.5"), "enough: green")
+    ok(h.lua("return SalusNovusRaid_3.count:GetText() == '0' and SalusNovusRaid_3.icon:IsDesaturated()"), "none: 0, greyed")
+    ok(h.lua("return not SalusNovusRaid_1.icon:IsDesaturated()"), "carried: not greyed")
+    ok(h.lua("return SalusNovusRaid_1.__template == nil and SalusNovusRaid_1:GetScript('OnClick') == nil"), "display only: no secure click")
+    ok(h.lua("return not ns.db.unlocked and not SalusNovusRaid_1:IsMouseEnabled()"), "locked: clicks go through")
+    # gear wanted once: no count (Alex, 2026-12-09); consumables keep theirs
+    ok(h.lua("return not SalusNovusRaid_6.count:IsShown()"), "the trinket: no 1")
+    ok(h.lua("return SalusNovusRaid_5.count:IsShown()"), "Runecloth: count shown")
+    h.lua("ns.RaidChecklist.SetNeed(18820, 2)")
+    ok(h.lua("return SalusNovusRaid_6.count:IsShown()"), "gear wanted twice: count shown")
+    h.lua("ns.RaidChecklist.SetNeed(18820, 1)")
+    ok(h.lua("return not SalusNovusRaid_6.count:IsShown()"), "back to once: hidden")
+    # in combat: counts only
+    h.lua("W.inCombat = true; __bags[0][1] = nil; __bags[0][5] = nil; W.fireEvent('BAG_UPDATE_DELAYED')")
+    eq(raid_bar(h), SORTED, "no re-layout in combat")
+    ok(h.lua("return SalusNovusRaid_1.count:GetText() == '5' and SalusNovusRaid_2.count:GetText() == '0'"), "counts follow")
+    ok(h.lua("local r, g = SalusNovusRaid_1.count:GetTextColor() return r > 0.9 and g < 0.5"), "now short: red")
+    h.lua("ns.RaidChecklist.Add(13931)")
+    eq(len(raid_bar(h)), 6, "a new entry waits for combat to end")
+    h.lua("W.inCombat = false; W.fireEvent('PLAYER_REGEN_ENABLED')")
+    eq(raid_bar(h), [13444, 3928, 13454, 13512, 13931, 14047, 18820], "laid out after combat")
+    h.lua("ns.db.raidChecklist.size = 40; ns.ApplyAll()")
+    eq(float(h.lua("return SalusNovusRaid_1:GetWidth()")), 40.0, "icon size")
+    h.lua("ns.db.raidChecklist.size = 'junk'; ns.ApplyAll()")
+    eq(float(h.lua("return SalusNovusRaid_1:GetWidth()")), 32.0, "junk size: default")
+    h.lua("ns.db.raidChecklist.items = {}; ns.ApplyAll()")
+    ok(h.lua("return SalusNovusRaidBar.empty == nil and not SalusNovusRaid_1:IsShown()"), "empty: nothing shown, no message")
+    h.lua("ns.db.raidChecklist.enabled = false; ns.ApplyAll()")
+    ok(h.lua("return not SalusNovusRaidBar:IsShown()"), "switch off: hidden")
+    h.lua("ns.db.raidChecklist.enabled = true; ns.db.modules.qol = false; ns.ApplyAll()")
+    ok(h.lua("return not SalusNovusRaidBar:IsShown()"), "QoL off: hidden")
+    eq(h.errors(), [], "errors")
+
+
+@test("raid checklist page: a line per item, similar ones together, 'Have n' green or red, the quantity typed or wheeled, Remove; a summary; Add by typing, shift-click (page open only, once) or a dropped item; unknown said in chat; disabled with QoL off", "raidchecklist")
+def _():
+    h = fresh()
+    raid(h)
+    h.lua("__shift = true; IsShiftKeyDown = function() return __shift end; HandleModifiedItemClick = function() end; ChatEdit_InsertLink = function() end")
+    open_options(h)
+    h.lua("ns.Options.SelectPage('raid')")
+    eq(raid_lines(h), [
+        "Major Mana Potion|Have 10|10", "Superior Healing Potion|Have 2|5", "Greater Arcane Elixir|Have 0|5",
+        "Flask of Supreme Power|Have 1|1", "Runecloth|Have 20|20", "Talisman of Ephemeral Power|Have 1|1",
+    ], "sorted lines")
+    ok(h.lua("local r, g = ns.Options.raidList.lines[2].have:GetTextColor() return r > 0.9 and g < 0.5"), "short: red")
+    ok(h.lua("local r, g = ns.Options.raidList.lines[1].have:GetTextColor() return g > 0.9 and r < 0.5"), "enough: green")
+    eq(str(h.lua("return ns.Options.raidSummary.label:GetText()")), "Ready: 4 of 6", "summary")
+    # the quantity: typed, then the wheel
+    h.lua("local ln = ns.Options.raidList.lines[2] ln.need:SetText('2') ln.need:GetScript('OnEnterPressed')(ln.need)")
+    eq(raid_lines(h)[1], "Superior Healing Potion|Have 2|2", "typed: saved")
+    ok(h.lua("local r, g = ns.Options.raidList.lines[2].have:GetTextColor() return g > 0.9"), "now enough: green")
+    eq(str(h.lua("return ns.Options.raidSummary.label:GetText()")), "Ready: 5 of 6", "summary follows")
+    h.lua("local ln = ns.Options.raidList.lines[2] ln.need:SetText('lots') ln.need:GetScript('OnEnterPressed')(ln.need)")
+    eq(raid_lines(h)[1], "Superior Healing Potion|Have 2|2", "not a number: put back")
+    h.lua("__shift = false; local ln = ns.Options.raidList.lines[2] ln.need:GetScript('OnMouseWheel')(ln.need, 1)")
+    eq(raid_lines(h)[1], "Superior Healing Potion|Have 2|3", "wheel up: +1")
+    h.lua("__shift = true; local ln = ns.Options.raidList.lines[2] ln.need:GetScript('OnMouseWheel')(ln.need, 1)")
+    eq(raid_lines(h)[1], "Superior Healing Potion|Have 2|13", "shift-wheel: +10")
+    # the bags change while the page is up
+    h.lua("__bags[0][5].stackCount = 20; W.fireEvent('BAG_UPDATE_DELAYED')")
+    eq(raid_lines(h)[1], "Superior Healing Potion|Have 20|13", "counts follow the bags")
+    # Remove
+    h.lua("ns.Options.raidList.lines[3].remove:Click()")
+    ok("Greater Arcane Elixir|Have 0|5" not in raid_lines(h) and len(raid_lines(h)) == 5, "removed")
+    # Add: typed
+    h.lua("ns.Options.raidAdd:SetText('Greater Arcane Elixir'); ns.Options.raidAddButton:Click()")
+    ok("Greater Arcane Elixir|Have 0|1" in raid_lines(h), "added by name, need 1")
+    eq(str(h.lua("return ns.Options.raidAdd:GetText()")), "", "box cleared")
+    h.lua("ns.Options.raidAdd:SetText('Nonsense'); ns.Options.raidAdd:GetScript('OnEnterPressed')(ns.Options.raidAdd)")
+    ok(any("no item found" in p for p in h.printed()), "unknown: said in chat")
+    h.lua("ns.Options.raidAdd:SetText('14047'); ns.Options.raidAddButton:Click()")
+    ok(any("already on the raid checklist" in p for p in h.printed()), "duplicate: said in chat")
+    # Add: shift-click, once even when both hooks fire
+    link = "|cffffffff|Hitem:13931::::::::60:::::|h[Nightfin Soup]|h|r"
+    h.lua("HandleModifiedItemClick(%r); ChatEdit_InsertLink(%r)" % (link, link))
+    ok("Nightfin Soup|Have 0|1" in raid_lines(h), "shift-click added it")
+    eq(int(h.lua("return #ns.RaidChecklist.Items()")), 7, "once")
+    # Add: an item dropped from the bags
+    h.lua("__cursor = 'item'; GetCursorInfo = function() return __cursor, 3928 end; ClearCursor = function() __cursor = nil end")
+    h.lua("ns.Options.raidList.lines[2].remove:Click()")
+    h.lua("__cursor = 'item'; ns.Options.raidAdd:GetScript('OnReceiveDrag')(ns.Options.raidAdd)")
+    ok("Superior Healing Potion|Have 20|1" in raid_lines(h), "dropped: added")
+    ok(h.lua("return __cursor == nil"), "the cursor let go")
+    # QoL off: read as disabled
+    h.lua("ns.Options.moduleSwitches.qol:Click()")
+    ok(not h.lua("return ns.Options.raidAdd.enabledState"), "Add disabled")
+    ok(not h.lua("return ns.Options.raidList.lines[1].remove.enabledState"), "Remove disabled")
+    h.lua("ns.Options.moduleSwitches.qol:Click()")
+    ok(h.lua("return ns.Options.raidAdd.enabledState and ns.Options.raidList.lines[1].remove.enabledState"), "back with the module")
+    # drag a line to rearrange (Alex, 2026-12-08): the cursor's gap gets a marker, release moves it
+    def drag(frm, gap, release=True):
+        h.lua("""
+            local l = ns.Options.raidList
+            local top = l:GetTop()
+            GetCursorPosition = function() return 0, (top - %d * 30 - 3) * l:GetEffectiveScale() end
+            local ln = l.lines[%d]
+            ln:GetScript('OnDragStart')(ln)
+            l:Track()""" % (gap, frm))
+        shown = bool(h.lua("return ns.Options.raidList.marker:IsShown()"))
+        if release:
+            h.lua("local ln = ns.Options.raidList.lines[%d] ln:GetScript('OnDragStop')(ln)" % frm)
+        return shown
+    before = raid_ids(h)
+    ok(drag(len(before), 0), "marker shown over a new spot")
+    eq(raid_ids(h), [before[-1]] + before[:-1], "last line dragged to the top")
+    eq(raid_bar(h), raid_ids(h), "the bar follows")
+    eq(raid_lines(h)[0].split("|")[0], str(h.lua("return ns.RaidChecklist.NameOf(%d)" % before[-1])), "the page follows")
+    ok(not h.lua("return ns.Options.raidList.marker:IsShown()"), "marker gone after the drop")
+    before = raid_ids(h)
+    ok(drag(1, 3), "down")
+    eq(raid_ids(h), [before[1], before[2], before[0]] + before[3:], "first line dropped below the third")
+    before = raid_ids(h)
+    ok(not drag(2, 2), "its own spot: no marker")
+    eq(raid_ids(h), before, "its own spot: unchanged")
+    ok(not drag(2, 1), "the gap above itself: no marker")
+    eq(raid_ids(h), before, "the gap above itself: unchanged")
+    h.lua("ns.Options.moduleSwitches.qol:Click()")
+    drag(1, 4)
+    eq(raid_ids(h), before, "disabled: no drag")
+    h.lua("ns.Options.moduleSwitches.qol:Click()")
+    # page closed: a shift-click doesn't add
+    h.lua("ns.RaidChecklist.Remove(13931); SalusNovusOptions:Hide(); W.advance(1)")
+    h.lua("HandleModifiedItemClick(%r)" % link)
+    eq(int(h.lua("return #ns.RaidChecklist.Items()")), 6, "closed: nothing added")
+    eq(h.errors(), [], "errors")
+
+
+# ------------------------------------------------------------ combat consumes
+CCMOCK = """
+    __cd = {}
+    C_Container.GetItemCooldown = function(id)
+        local c = __cd[id]
+        if not c then return 0, 0, 1 end
+        return c[1], c[2], 1
+    end
+"""
+
+
+def consumes(h, ids=(13444, 3928, 18820, 14047)):
+    h.lua(RAIDMOCK)
+    h.lua(CCMOCK)
+    h.lua("ns.db.raidChecklist.items = {}")
+    for i in ids:
+        h.lua("ns.CombatConsumes.Add(%d)" % i)
+    h.lua("W.fireEvent('BAG_UPDATE_DELAYED')")
+
+
+def cc_bar(h):
+    return [int(x) for x in h.lua("""
+        local o = {}
+        for _, b in ipairs(SalusNovusConsumeBar.btns) do
+            if b:IsShown() then o[#o + 1] = b.itemID end
+        end
+        return o""").values()]
+
+
+def cc_ids(h):
+    return [int(x) for x in h.lua("local o = {} for i, e in ipairs(ns.CombatConsumes.Status()) do o[i] = e.id end return o").values()]
+
+
+@test("combat consumes (Alex, 2026-12-09): items he picks, in his order (added at the end, moved, removed); one icon each with its bag count, gear without its 1, greyed at 0; a click uses it; in combat counts only, layout after; switch, QoL off", "consumes")
+def _():
+    h = fresh()
+    consumes(h)
+    CC = "ns.CombatConsumes"
+    eq(cc_ids(h), [13444, 3928, 18820, 14047], "his order: added at the end, not sorted")
+    eq(str(h.lua("local _, why = " + CC + ".Add('13444') return why")), "listed", "already listed")
+    eq([str(x) for x in h.lua("return { " + CC + ".Add('Nonsense') }").values()], ["unknown"], "unknown")
+    ok(h.lua("return SalusNovusConsumeBar:IsShown()"), "shown")
+    eq(cc_bar(h), [13444, 3928, 18820, 14047], "the bar in that order")
+    ok(h.lua("return SalusNovusConsume_1.count:GetText() == '10' and SalusNovusConsume_2.count:GetText() == '2'"), "bag counts")
+    ok(not h.lua("return SalusNovusConsume_3.count:IsShown()"), "the trinket: no 1")
+    ok(h.lua("return SalusNovusConsume_1.count:IsShown()"), "a consumable keeps its count")
+    ok(h.lua("return SalusNovusConsume_2.icon:GetAlpha() == 1 and not SalusNovusConsume_2.icon:IsDesaturated()"), "carried, ready: plain")
+    ok(h.lua("return SalusNovusConsume_4.count:GetText() == '20'"), "Runecloth 20")
+    h.lua("ns.db.combatConsumes.showCount = false; ns.ApplyAll()")
+    ok(not h.lua("return SalusNovusConsume_1.count:IsShown() or SalusNovusConsume_4.count:IsShown()"), "counts off: none shown")
+    h.lua("ns.db.combatConsumes.showCount = true; ns.ApplyAll()")
+    ok(h.lua("return SalusNovusConsume_1.count:IsShown() and SalusNovusConsume_4.count:IsShown()"), "counts back on")
+    ok(h.lua("return " + CC + ".Move(14047, 1)"), "moved")
+    eq(cc_bar(h), [14047, 13444, 3928, 18820], "the bar follows a move")
+    ok(h.lua("return " + CC + ".Remove(3928)") and cc_bar(h) == [14047, 13444, 18820], "removed")
+    h.lua("__bags[0][4] = nil; W.fireEvent('BAG_UPDATE_DELAYED')")
+    ok(h.lua("return SalusNovusConsume_1.count:GetText() == '0' and SalusNovusConsume_1.icon:IsDesaturated() and SalusNovusConsume_1.icon:GetAlpha() < 1"), "none left: 0, greyed")
+    # in combat: counts only, layout after
+    h.lua("W.inCombat = true; __bags[0][1] = nil; " + CC + ".Add(3928)")
+    eq(cc_bar(h), [14047, 13444, 18820], "no re-layout in combat")
+    eq(str(h.lua("return SalusNovusConsume_2.count:GetText()")), "5", "counts follow in combat")
+    h.lua("W.inCombat = false; W.fireEvent('PLAYER_REGEN_ENABLED')")
+    eq(cc_bar(h), [14047, 13444, 18820, 3928], "laid out after combat")
+    h.lua("ns.db.combatConsumes.items = { { id = 13444 }, 'junk', { id = 'x' }, { id = 13444 } }")
+    eq(cc_ids(h), [13444], "junk and duplicates dropped")
+    h.lua("ns.db.combatConsumes.items = {}; ns.ApplyAll()")
+    ok(not h.lua("return SalusNovusConsume_1:IsShown()"), "empty: nothing")
+    h.lua("ns.db.combatConsumes.items = { { id = 13444 } }; ns.db.combatConsumes.enabled = false; ns.ApplyAll()")
+    ok(not h.lua("return SalusNovusConsumeBar:IsShown()"), "switch off: hidden")
+    h.lua("ns.db.combatConsumes.enabled = true; ns.db.modules.qol = false; ns.ApplyAll()")
+    ok(not h.lua("return SalusNovusConsumeBar:IsShown()"), "QoL off: hidden")
+    eq(h.errors(), [], "errors")
+
+
+@test("combat consumes cooldowns (Alex, 2026-12-09): on cooldown an icon is desaturated with the time left in its center (size he sets, default 14), counting down to ready; a shared cooldown greys every item it covers; the global cooldown is not a cooldown; secret values go to the swipe and chat says why once", "consumes")
+def _():
+    h = fresh()
+    consumes(h, (13444, 3928, 14047))
+    CC = "ns.CombatConsumes"
+    ok(h.lua("return SalusNovusConsume_1.time:GetText() == '' and not SalusNovusConsume_1.icon:IsDesaturated()"), "ready: no text, plain")
+    eq(float(h.lua("local _, sz = SalusNovusConsume_1.time:GetFont() return sz")), 14.0, "text size 14 by default")
+    # a 5-minute cooldown, shared by the first two (a category)
+    h.lua("local t = GetTime(); __cd[13444] = { t, 300 }; __cd[3928] = { t, 300 }; W.fireEvent('BAG_UPDATE_COOLDOWN')")
+    ok(h.lua("return SalusNovusConsume_1.icon:IsDesaturated() and SalusNovusConsume_2.icon:IsDesaturated()"), "on cooldown: desaturated, both")
+    eq(str(h.lua("return SalusNovusConsume_1.time:GetText()")), "5:00", "time left, centered")
+    ok(h.lua("return not SalusNovusConsume_3.icon:IsDesaturated() and SalusNovusConsume_3.time:GetText() == ''"), "not covered: plain")
+    h.lua("W.advance(250.5)")
+    eq(str(h.lua("return SalusNovusConsume_1.time:GetText()")), "50", "counts down: seconds under a minute")
+    h.lua("W.advance(49)")
+    eq(str(h.lua("return SalusNovusConsume_1.time:GetText()")), "1", "the last second shows 1")
+    h.lua("W.advance(1)")
+    ok(h.lua("return SalusNovusConsume_1.time:GetText() == '' and not SalusNovusConsume_1.icon:IsDesaturated()"), "ready: text gone, colour back")
+    # the global cooldown
+    h.lua("__cd[14047] = { GetTime(), 1.5 }; W.fireEvent('SPELL_UPDATE_COOLDOWN')")
+    ok(h.lua("return not SalusNovusConsume_3.icon:IsDesaturated() and SalusNovusConsume_3.time:GetText() == ''"), "GCD: ignored")
+    # the format
+    eq([str(h.lua("return " + CC + ".Format(%s)" % v)) for v in (0.2, 9.1, 59.5, 60, 61, 299.2, 3600, 7200)],
+       ["1", "10", "1:00", "1:00", "1:01", "5:00", "1h", "2h"], "format")
+    # the text size
+    h.lua("ns.db.combatConsumes.textSize = 20; ns.ApplyAll()")
+    eq(float(h.lua("local _, sz = SalusNovusConsume_1.time:GetFont() return sz")), 20.0, "text size follows the setting")
+    h.lua("ns.db.combatConsumes.textSize = 'junk'; ns.ApplyAll()")
+    eq(float(h.lua("local _, sz = SalusNovusConsume_1.time:GetFont() return sz")), 14.0, "junk: default")
+    h.lua("ns.db.combatConsumes.textSize = 99; ns.ApplyAll()")
+    eq(float(h.lua("local _, sz = SalusNovusConsume_1.time:GetFont() return sz")), 30.0, "clamped")
+    # secret values: never read, the swipe gets them, chat says why once
+    h.lua("__cd[14047] = { W.secretNumber(1), W.secretNumber(2) }; W.fireEvent('BAG_UPDATE_COOLDOWN'); W.fireEvent('BAG_UPDATE_COOLDOWN')")
+    said = [p for p in h.printed() if "hides item cooldowns" in p]
+    eq(len(said), 1, "said once")
+    ok(h.lua("return SalusNovusConsume_3.time:GetText() == ''"), "no made-up countdown")
+    eq(h.errors(), [], "errors")
+
+
+@test("combat consumes page: a line per item in his order with 'Have n' and Remove; drag to rearrange; Add by typing, shift-click (page open only) or a dropped item; the text size stepper; disabled with QoL off", "consumes")
+def _():
+    h = fresh()
+    consumes(h, (13444, 3928, 18820))
+    h.lua("__shift = true; IsShiftKeyDown = function() return __shift end; HandleModifiedItemClick = function() end; ChatEdit_InsertLink = function() end")
+    open_options(h)
+    h.lua("ns.Options.SelectPage('consumes')")
+    lines = lambda: [str(x) for x in h.lua("""
+        local o = {}
+        for _, ln in ipairs(ns.Options.consumesList.lines) do
+            if ln:IsShown() then o[#o + 1] = ln.text:GetText() .. '|' .. ln.have:GetText() end
+        end
+        return o""").values()]
+    eq(lines(), ["Major Mana Potion|Have 10", "Superior Healing Potion|Have 2", "Talisman of Ephemeral Power|Have 1"], "lines")
+    h.lua("ns.Options.consumesAdd:SetText('Runecloth'); ns.Options.consumesAddButton:Click()")
+    eq(lines()[-1], "Runecloth|Have 20", "added by name, at the end")
+    h.lua("ns.Options.consumesAdd:SetText('Nonsense'); ns.Options.consumesAddButton:Click()")
+    ok(any("no item found" in p for p in h.printed()), "unknown: said")
+    h.lua("ns.Options.consumesAdd:SetText('14047'); ns.Options.consumesAddButton:Click()")
+    ok(any("already on the combat consumes bar" in p for p in h.printed()), "duplicate: said")
+    link = "|cffffffff|Hitem:13931::::::::60:::::|h[Nightfin Soup]|h|r"
+    h.lua("HandleModifiedItemClick(%r); ChatEdit_InsertLink(%r)" % (link, link))
+    eq(cc_ids(h), [13444, 3928, 18820, 14047, 13931], "shift-click: added once")
+    ok(int(h.lua("return #ns.RaidChecklist.Items()")) == 0, "not onto the raid checklist")
+    h.lua("ns.CombatConsumes.Remove(13931)")
+    h.lua("__cursor = 'item'; GetCursorInfo = function() return __cursor, 13931 end; ClearCursor = function() __cursor = nil end")
+    h.lua("ns.Options.consumesAdd:GetScript('OnReceiveDrag')(ns.Options.consumesAdd)")
+    eq(cc_ids(h)[-1], 13931, "dropped: added")
+    # drag the last line to the top
+    def drag(frm, gap):
+        h.lua("""
+            local l = ns.Options.consumesList
+            local top = l:GetTop()
+            GetCursorPosition = function() return 0, (top - %d * 30 - 3) * l:GetEffectiveScale() end
+            local ln = l.lines[%d]
+            ln:GetScript('OnDragStart')(ln)
+            l:Track()""" % (gap, frm))
+        shown = bool(h.lua("return ns.Options.consumesList.marker:IsShown()"))
+        h.lua("local ln = ns.Options.consumesList.lines[%d] ln:GetScript('OnDragStop')(ln)" % frm)
+        return shown
+    before = cc_ids(h)
+    ok(drag(len(before), 0), "marker over the new spot")
+    eq(cc_ids(h), [before[-1]] + before[:-1], "dragged to the top")
+    eq(cc_bar(h), cc_ids(h), "the bar follows")
+    before = cc_ids(h)
+    ok(drag(1, 3), "down")
+    eq(cc_ids(h), [before[1], before[2], before[0]] + before[3:], "dropped below the third")
+    # Remove
+    h.lua("ns.Options.consumesList.lines[1].remove:Click()")
+    eq(len(lines()), 4, "removed")
+    # the text size stepper
+    eq(int(h.lua("return ns.CombatConsumes.TextSize()")), 14, "default 14")
+    # the counts checkbox
+    ok(h.lua("return ns.CombatConsumes.ShowCount()"), "counts on by default")
+    h.lua("ns.Options.consumesCountRow:GetScript('OnMouseUp')(ns.Options.consumesCountRow)")
+    ok(h.lua("return ns.db.combatConsumes.showCount == false and not SalusNovusConsume_2.count:IsShown()"), "unticked: saved, bar counts hidden")
+    h.lua("ns.Options.consumesCountRow:GetScript('OnMouseUp')(ns.Options.consumesCountRow)")
+    ok(h.lua("return ns.db.combatConsumes.showCount == true and SalusNovusConsume_2.count:IsShown()"), "ticked: back")
+    # QoL off: disabled, no drag
+    before = cc_ids(h)
+    h.lua("ns.Options.moduleSwitches.qol:Click()")
+    ok(not h.lua("return ns.Options.consumesAdd.enabledState"), "Add disabled")
+    drag(1, 3)
+    eq(cc_ids(h), before, "disabled: no drag")
+    h.lua("ns.Options.moduleSwitches.qol:Click()")
+    # page closed: a shift-click doesn't add
+    h.lua("ns.CombatConsumes.Remove(13931); SalusNovusOptions:Hide(); W.advance(1)")
+    h.lua("HandleModifiedItemClick(%r)" % link)
+    ok(13931 not in cc_ids(h), "closed: nothing added")
+    eq(h.errors(), [], "errors")
+
+
+# ------------------------------------------------------------ raid buffs
+RBMOCK = """
+    __auras = { player = {}, target = {} }
+    __hasTarget = false
+    UnitExists = function(u) if u == 'target' then return __hasTarget end return u == 'player' end
+    C_UnitAuras = C_UnitAuras or {}
+    C_UnitAuras.GetAuraDataByIndex = function(unit, i, filter)
+        local l = __auras[unit]
+        return l and l[i]
+    end
+    C_Spell = C_Spell or {}
+    C_Spell.GetSpellTexture = function(id) return 5000 + id end
+    function __aura(unit, id, left, stacks)
+        local l = __auras[unit]
+        l[#l + 1] = { spellId = id, expirationTime = left and (GetTime() + left) or 0, applications = stacks or 0 }
+    end
+    __camp = {}
+    ns.Camping.Buffs = function()
+        local out = {}
+        for line, left in pairs(__camp) do out[#out + 1] = { line = line, left = left } end
+        return out
+    end
+"""
+
+BUFFS = ["might", "kings", "motw", "fort", "shout", "trueshot", "lotp", "wf", "soe", "goa", "spirit", "shprot"]
+DEBUFFS = ["armor", "ff", "cor"]
+
+
+def rb(h):
+    h.lua(RBMOCK)
+    h.lua("ns.RaidBuffs.Refresh()")
+
+
+def rb_bar(h):
+    return [str(x) for x in h.lua("""
+        local o = {}
+        for _, b in ipairs(SalusNovusRaidBuffBar.btns) do
+            if b:IsShown() then o[#o + 1] = b.track.key end
+        end
+        return o""").values()]
+
+
+def rb_btn(h, key):
+    return "(function() for _, b in ipairs(SalusNovusRaidBuffBar.btns) do if b:IsShown() and b.track.key == '%s' then return b end end end)()" % key
+
+
+@test("raid buffs/debuffs (Alex, 2026-12-09): his list -- totems, minor buffs and Moonkin Aura in; world buffs, Salvation and Annihilator out; caster/tank debuffs off to start; buffs on you always, debuffs only with a target; by spell ID across ranks; up = colour + time left, missing = greyed; Sunder's stacks", "raidbuffs")
+def _():
+    h = fresh()
+    rb(h)
+    ok(h.lua("return SalusNovusRaidBuffBar:IsShown()"), "shown")
+    eq(rb_bar(h), BUFFS, "no target: the buffs, in order")
+    for bad in ["Salvation", "Rallying Cry", "Songflower", "Zandalar", "Armor Shatter"]:
+        ok(not h.lua("for _, t in ipairs(ns.RaidBuffs.TRACK) do if t.label:find(%r, 1, true) then return true end end return false" % bad), bad + ": not on the list")
+    ok(h.lua("return %s.icon:IsDesaturated()" % rb_btn(h, "might")), "missing: greyed")
+    h.lua("__aura('player', 25916, 900); __aura('player', 10938, 1800); __aura('player', 24907, nil, 1); W.fireEvent('UNIT_AURA', 'player')")
+    ok(h.lua("local b = %s return not b.icon:IsDesaturated() and b.time:GetText() == '15:00'" % rb_btn(h, "might")), "Greater Blessing of Might: up, 15:00")
+    eq(str(h.lua("return %s.time:GetText()" % rb_btn(h, "fort"))), "30:00", "Fortitude top rank")
+    ok(h.lua("local b = %s return not b.icon:IsDesaturated() and b.time:GetText() == '' and b.count:GetText() == '' and b.icon:GetTexture() == 5000 + 24907" % rb_btn(h, "lotp")), "Moonkin Aura alone: the shared slot up with Moonkin's icon, no text, no count")
+    h.lua("__aura('player', 24932, nil, 1); W.fireEvent('UNIT_AURA', 'player')")
+    ok(h.lua("local b = %s return not b.icon:IsDesaturated() and b.icon:GetTexture() == 5000 + 17007" % rb_btn(h, "lotp")), "Leader of the Pack too: it wins the slot")
+    ok(h.lua("for _, t in ipairs(ns.RaidBuffs.TRACK) do if t.key == 'moonkin' then return false end end return true"), "no separate Moonkin slot")
+    ok(h.lua("return %s.icon:IsDesaturated()" % rb_btn(h, "kings")), "still missing: greyed")
+    eq(float(h.lua("local _, sz = %s.time:GetFont() return sz" % rb_btn(h, "might"))), 14.0, "text 14 by default")
+    h.lua("__aura('player', 7386, 30); W.fireEvent('UNIT_AURA', 'player')")
+    ok(h.lua("return %s == nil" % rb_btn(h, "armor")), "a debuff on you isn't a target debuff")
+    h.lua("__hasTarget = true; W.fireEvent('PLAYER_TARGET_CHANGED')")
+    eq(rb_bar(h), BUFFS + DEBUFFS, "with a target: its debuffs after the buffs")
+    h.lua("__aura('target', 11597, 30, 5); __aura('target', 20217, 30); W.fireEvent('UNIT_AURA', 'target')")
+    ok(h.lua("local b = %s return not b.icon:IsDesaturated() and b.count:GetText() == '5' and b.time:GetText() == '30' and b.icon:GetTexture() == 5000 + 7386" % rb_btn(h, "armor")), "Sunder x5, 30, Sunder's icon")
+    ok(h.lua("return %s.icon:IsDesaturated()" % rb_btn(h, "kings")), "Kings on the target doesn't count for you")
+    ok(h.lua("return %s.count:GetText() == ''" % rb_btn(h, "might")), "no stacks: no count")
+    h.lua("W.advance(20.5)")
+    eq(str(h.lua("return %s.time:GetText()" % rb_btn(h, "armor"))), "10", "counts down")
+    h.lua("__auras.target = {}; W.advance(10)")
+    ok(h.lua("local b = %s return b.icon:IsDesaturated() and b.time:GetText() == '' and b.count:GetText() == ''" % rb_btn(h, "armor")), "ran out: greyed, text gone")
+    h.lua("__hasTarget = false; W.fireEvent('PLAYER_TARGET_CHANGED')")
+    eq(rb_bar(h), BUFFS, "no target: debuffs gone")
+    h.lua("ns.db.raidBuffs.textSize = 20; ns.db.raidBuffs.size = 40; ns.ApplyAll()")
+    eq(float(h.lua("local _, sz = %s.time:GetFont() return sz" % rb_btn(h, "might"))), 20.0, "text size")
+    eq(float(h.lua("return SalusNovusRaidBuff_1:GetWidth()")), 40.0, "icon size")
+    ok(h.lua("return not ns.db.unlocked and SalusNovusRaidBuff_1:IsShown() and not SalusNovusRaidBuff_1:IsMouseEnabled()"), "locked: clicks go through")
+    h.lua("ns.db.raidBuffs.enabled = false; ns.ApplyAll()")
+    ok(not h.lua("return SalusNovusRaidBuffBar:IsShown()"), "switch off: hidden")
+    h.lua("ns.db.raidBuffs.enabled = true; ns.db.modules.qol = false; ns.ApplyAll()")
+    ok(not h.lua("return SalusNovusRaidBuffBar:IsShown()"), "QoL off: hidden")
+    eq(h.errors(), [], "errors")
+
+
+@test("raid buffs/debuffs: Sunder and Expose share a slot (Expose's icon and time while it's up); a camp's Boosted buff fills its slot when the real one is missing, with a campfire mark; the real one wins", "raidbuffs")
+def _():
+    h = fresh()
+    rb(h)
+    h.lua("__hasTarget = true; __aura('target', 11597, 30, 3); __aura('target', 11198, 25); W.fireEvent('UNIT_AURA', 'target')")
+    ok(h.lua("local b = %s return b.icon:GetTexture() == 5000 + 8647 and b.time:GetText() == '25' and b.count:GetText() == ''" % rb_btn(h, "armor")), "Expose up: its icon and time")
+    eq(rb_bar(h).count("armor"), 1, "one slot")
+    h.lua("table.remove(__auras.target, 2); W.fireEvent('UNIT_AURA', 'target')")
+    ok(h.lua("local b = %s return b.icon:GetTexture() == 5000 + 7386 and b.count:GetText() == '3'" % rb_btn(h, "armor")), "Expose gone: back to Sunder")
+    # camp boosts
+    h.lua("__camp = { enchanting = 1800, mining = 1800 }; W.fireEvent('UNIT_AURA', 'player')")
+    ok(h.lua("local b = %s return not b.icon:IsDesaturated() and b.camp:IsShown() and b.time:GetText() == '30:00'" % rb_btn(h, "motw")), "Lute's boost fills Mark of the Wild, campfire mark")
+    ok(h.lua("local b = %s return not b.icon:IsDesaturated() and b.camp:IsShown()" % rb_btn(h, "shout")), "Lodestone fills Battle Shout")
+    ok(h.lua("return not %s.camp:IsShown()" % rb_btn(h, "fort")), "no boost: no mark")
+    h.lua("__aura('player', 21850, 3600); W.fireEvent('UNIT_AURA', 'player')")
+    ok(h.lua("local b = %s return not b.camp:IsShown() and b.time:GetText() == '1h'" % rb_btn(h, "motw")), "the real Gift of the Wild wins, no mark")
+    eq(h.errors(), [], "errors")
+
+
+@test("raid buffs/debuffs: in combat with the auras hidden (an empty list, or secret values) the last reading plays back and counts down, a new target reads missing, chat says why once; layout horizontal or vertical, so many per row/column", "raidbuffs")
+def _():
+    h = fresh()
+    rb(h)
+    h.lua("__hasTarget = true; __aura('player', 25782, 600); __aura('target', 770, 40); __aura('target', 704, 300); W.fireEvent('UNIT_AURA', 'player')")
+    h.lua("W.inCombat = true; __auras.player = {}; __auras.target = {}; W.fireEvent('UNIT_AURA', 'player'); W.fireEvent('UNIT_AURA', 'target')")
+    eq(len([p for p in h.printed() if "hides auras in combat" in p]), 1, "said once")
+    ok(h.lua("return not %s.icon:IsDesaturated()" % rb_btn(h, "might")), "hidden: Might plays back")
+    ok(h.lua("return not %s.icon:IsDesaturated()" % rb_btn(h, "ff")), "hidden: Faerie Fire plays back")
+    h.lua("W.advance(40.5)")
+    ok(h.lua("return %s.icon:IsDesaturated()" % rb_btn(h, "ff")), "its remembered time runs out")
+    ok(h.lua("return not %s.icon:IsDesaturated()" % rb_btn(h, "might")), "Might still counting")
+    ok(h.lua("return not %s.icon:IsDesaturated()" % rb_btn(h, "cor")), "Recklessness still playing back")
+    h.lua("W.fireEvent('PLAYER_TARGET_CHANGED')")
+    ok(h.lua("return %s.icon:IsDesaturated()" % rb_btn(h, "cor")), "a new target in combat: nothing known")
+    h.lua("__auras.player = { { spellId = W.secretNumber(1), expirationTime = W.secretNumber(2), applications = W.secretNumber(3) } }; W.fireEvent('UNIT_AURA', 'player')")
+    ok(h.lua("return not %s.icon:IsDesaturated()" % rb_btn(h, "might")), "secret: plays back too")
+    eq(len([p for p in h.printed() if "hides auras in combat" in p]), 1, "still said once")
+    h.lua("W.inCombat = false; __auras.player = {}; W.fireEvent('PLAYER_REGEN_ENABLED')")
+    ok(h.lua("return %s.icon:IsDesaturated()" % rb_btn(h, "might")), "out of combat: the real (empty) list again")
+    # layout
+    h.lua("__hasTarget = false; ns.db.raidBuffs.perLine = 5; ns.ApplyAll()")
+    pos = lambda k: [round(float(x)) for x in h.lua("local b = %s local _, _, _, x, y = b:GetPoint(1) return { x, y }" % rb_btn(h, k)).values()]
+    eq(pos("might"), [0, 0], "first: top left")
+    eq(pos("shout"), [136, 0], "5th: end of row 1")
+    eq(pos("trueshot"), [0, -34], "6th: row 2")
+    eq([round(float(x)) for x in h.lua("return { SalusNovusRaidBuffBar:GetSize() }").values()], [168, 100], "13 icons, 5 per row: 5 x 3")
+    h.lua("ns.db.raidBuffs.layout = 'vertical'; ns.ApplyAll()")
+    eq(pos("shout"), [0, -136], "vertical: 5th at the bottom of column 1")
+    eq(pos("trueshot"), [34, 0], "6th: top of column 2")
+    eq([round(float(x)) for x in h.lua("return { SalusNovusRaidBuffBar:GetSize() }").values()], [100, 168], "3 x 5")
+    h.lua("ns.db.raidBuffs.perLine = 'junk'; ns.db.raidBuffs.layout = 'junk'; ns.ApplyAll()")
+    eq(pos("shprot"), [11 * 34, 0], "junk: one horizontal row")
+    eq(h.errors(), [], "errors")
+
+
+@test("raid buffs/debuffs page: a check box per slot with its icon and name (buffs left, debuffs right), each one adding or removing its icon; the layout dropdown and the per-row/column stepper", "raidbuffs")
+def _():
+    h = fresh()
+    rb(h)
+    open_options(h)
+    h.lua("ns.Options.SelectPage('buffs')")
+    eq(sorted(str(k) for k in h.lua("local o = {} for k in pairs(ns.Options.buffRows) do o[#o + 1] = k end return o").values()),
+       sorted(str(k) for k in h.lua("local o = {} for _, t in ipairs(ns.RaidBuffs.TRACK) do o[#o + 1] = t.key end return o").values()), "a row per slot")
+    eq(str(h.lua("return ns.Options.buffRows.lotp.label:GetText()")), "Leader of the Pack / Moonkin Aura", "its name")
+    eq(int(h.lua("return ns.Options.buffRows.lotp.icon:GetTexture()")), 5000 + 17007, "its icon")
+    ok(h.lua("return ns.Options.buffRows.armor:GetLeft() > ns.Options.buffRows.might:GetLeft()"), "debuffs in the right column")
+    row = "ns.Options.buffRows.spirit"
+    h.lua("%s:GetScript('OnMouseUp')(%s)" % (row, row))
+    ok(not h.lua("return ns.RaidBuffs.IsOn('spirit')") and "spirit" not in rb_bar(h), "unticked: off the bar")
+    h.lua("%s:GetScript('OnMouseUp')(%s)" % (row, row))
+    ok("spirit" in rb_bar(h), "ticked: back")
+    row = "ns.Options.buffRows.coe"
+    ok(not h.lua("return ns.RaidBuffs.IsOn('coe')"), "Curse of the Elements off to start")
+    h.lua("%s:GetScript('OnMouseUp')(%s); __hasTarget = true; ns.ApplyAll()" % (row, row))
+    ok("coe" in rb_bar(h), "ticked: on the bar")
+    eq(str(h.lua("return ns.Options.buffPerRow.label:GetText()")), "Icons per row", "horizontal: per row")
+    h.lua("ns.db.raidBuffs.layout = 'vertical'; ns.ApplyAll(); ns.Options.SelectPage('buffs')")
+    eq(str(h.lua("return ns.Options.buffPerRow.label:GetText()")), "Icons per column", "vertical: per column")
+    h.lua("ns.db.raidBuffs.track = 'junk'")
+    ok(h.lua("return ns.RaidBuffs.IsOn('might') and not ns.RaidBuffs.IsOn('coe')"), "junk: the defaults")
+    eq(h.errors(), [], "errors")
+
+
+
+# -------------------------------------------------------------- hyjal (typed)
+
+@test("Hyjal Summit (typed timer list, 2026-12-10): all 13 encounters 3337-3349 on map 2981 resolve; every ability has timed casts inside its kill time", "hyjal")
+def _():
+    h = fresh()
+    eq(str(h.lua("return ns.Data[2981] and ns.Data[2981].name")), "Hyjal Summit", "the raid")
+    for e in range(3337, 3350):
+        ok(h.lua("local b, inst = ns.BossByEncounter(%d) return b ~= nil and inst.mapID == 2981" % e), "encounter %d resolves" % e)
+    bad = str(h.lua("""
+        local out = {}
+        for _, b in ipairs(ns.Data[2981].bosses) do
+            local lanes = ns.Schedule.Lanes(b)
+            if #lanes ~= #b.abilities then out[#out+1] = b.name .. ': ' .. #lanes .. '/' .. #b.abilities end
+            for _, o in ipairs(lanes) do
+                for _, t in ipairs(o.lanes.casts) do
+                    if t < 0 or t > b.avgLength then out[#out+1] = b.name .. ' ' .. o.a.name end
+                end
+            end
+        end
+        return table.concat(out, '; ')
+    """))
+    eq(bad, "", "abilities dropped or out of range")
+
+
+@test("Hyjal Summit: a pull starts bars for the adds' and council members' casts too (typed lists keep every source), and a spell the client can't name shows the typed name", "hyjal")
+def _():
+    h = fresh()
+    h.lua('W.fireEvent("ENCOUNTER_START", 3347, "Council of Thorns", 1, 20, 2981)')
+    eq(str(h.lua("return ns.Timers.Boss().name")), "Council of Thorns", "boss resolved")
+    names = str(h.lua("local s = {} for _, b in ipairs(ns.Timers.Sorted()) do s[b.name] = true end local o = {} for k in pairs(s) do o[#o+1] = k end table.sort(o) return table.concat(o, ',')"))
+    for n in ["Tranquility", "Starsurge", "Hurricane", "Dire Cat Form"]:
+        ok(n in names, "%s (a council member's cast) has bars: %s" % (n, names))
+    h.lua('W.fireEvent("ENCOUNTER_END", 3347) W.fireEvent("ENCOUNTER_START", 3337, "Bandalar, Summit Guardian", 1, 20, 2981)')
+    ok(h.lua("for _, b in ipairs(ns.Timers.Sorted()) do if b.name == 'Wild Slash' and b.spellID == nil then return ns.Timers.AbilityName(b) == 'Wild Slash' and ns.Timers.IconOf(b) == 134400 end end return false"), "Wild Slash: no spell id, typed name, question-mark icon")
+    h.lua('W.fireEvent("ENCOUNTER_END", 3337) W.fireEvent("ENCOUNTER_START", 3494, "Plunder", 1, 5, 3065)')
+    ok(h.lua("for _, b in ipairs(ns.Timers.Sorted()) do if b.name == 'Fireball' then return false end end return true"), "a logged boss still drops trash casts")

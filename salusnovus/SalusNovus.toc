@@ -47,9 +47,11 @@ Data\AhnQirajTemple.lua
 Data\Naxxramas.lua
 Data\OnyxiasLair.lua
 Data\RuinsOfAhnQiraj.lua
+Data\HyjalSummit.lua
 Data\Reminders.lua
 Data\Trainers.lua
 Data\VendorPrices.lua
+Data\Foods.lua
 Schedule.lua
 Timers.lua
 Abilities.lua
@@ -60,6 +62,7 @@ Messages.lua
 HealthBars.lua
 Reminders.lua
 ChatFilter.lua
+GroupFilter.lua
 Quests.lua
 Wishlist.lua
 WishlistUI.lua
@@ -70,6 +73,11 @@ DungeonQuests.lua
 Session.lua
 Camping.lua
 CampingUI.lua
+FoodBar.lua
+TrinketRack.lua
+RaidChecklist.lua
+CombatConsumes.lua
+RaidBuffs.lua
 Auction.lua
 AuctionUI.lua
 Invest.lua
@@ -83,6 +91,7 @@ BuyUI.lua
 SessionBar.lua
 Trainer.lua
 TrainerUI.lua
+Rogue.lua
 Probe.lua
 ProbeAH.lua
 Visualizer.lua

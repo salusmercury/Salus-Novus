@@ -502,6 +502,19 @@ function W.MyItems()
     return out
 end
 
+--- My wishes for the All view: complete or half made (one being finished
+-- keeps its card), never something you own. Local only: what goes to the
+-- group is W.Shared.
+function W.MyOpen()
+    local out = {}
+    for k, r in pairs(List(false) or {}) do
+        local id = tonumber(k)
+        if id and type(r) == "table" and not W.Owned(id) then out[#out + 1] = id end
+    end
+    table.sort(out)
+    return out
+end
+
 -- ------------------------------------------------------------ delist
 
 local function InInstance()
@@ -781,30 +794,33 @@ end
 
 --- Dungeons by what the group wants from them.
 -- sortBy "total" = most wanted entries, "people" = most party members.
--- { {name, total, people, lines = { {player, id, tag, boss} } } }
-function W.Rank(sortBy)
+-- withHalf: your half-made wishes too (the All view, local only).
+-- { {name, total, people, lines = { {player, id, tag, boss} } } }; your own
+-- wanter entries carry me = true.
+function W.Rank(sortBy, withHalf)
     local per = {}
-    local function Add(player, class, id, tag, specs)
+    local function Add(player, class, id, tag, specs, me)
         local src = W.catalog and W.catalog.source[id]
         if not src then return end
         local e = per[src.dungeon]
-        if not e then e = { name = src.dungeon, total = 0, who = {}, lines = {}, items = {}, byItem = {} }; per[src.dungeon] = e end
+        if not e then e = { name = src.dungeon, total = 0, bis = 0, who = {}, lines = {}, items = {}, byItem = {} }; per[src.dungeon] = e end
         e.total = e.total + 1
+        if tag == "bis" then e.bis = e.bis + 1 end
         e.who[player] = true
         e.lines[#e.lines + 1] = { player = player, class = class, id = id, tag = tag, boss = src.boss }
         -- One entry per item, with everyone who wants it.
         local it = e.byItem[id]
         if not it then it = { id = id, boss = src.boss, wanters = {} }; e.byItem[id] = it; e.items[#e.items + 1] = it end
-        it.wanters[#it.wanters + 1] = { player = player, class = class, tag = tag, specs = specs or {} }
+        it.wanters[#it.wanters + 1] = { player = player, class = class, tag = tag, specs = specs or {}, me = me }
     end
     local me = Str(UnitName("player")) or "?"
     local okC, _, myClass = pcall(UnitClass, "player")
     myClass = okC and Str(myClass) or nil
-    for _, id in ipairs(W.Shared()) do
+    for _, id in ipairs(withHalf and W.MyOpen() or W.Shared()) do
         local r = W.Get(id)
         local specs = {}
         for _, nm in ipairs(W.MySpecs()) do if r and r.spec and r.spec[nm] then specs[#specs + 1] = nm end end
-        Add(me, myClass, id, r and r.tag, specs)
+        Add(me, myClass, id, r and r.tag, specs, true)
     end
     for name, rec in pairs(W.party) do for _, it in ipairs(rec.items) do Add(name, rec.classFile, it.id, it.tag, it.specs) end end
     local out = {}
@@ -839,6 +855,10 @@ function W.Rank(sortBy)
         if sortBy == "people" then
             if a.people ~= b.people then return a.people > b.people end
             if a.total ~= b.total then return a.total > b.total end
+        elseif sortBy == "bis" then
+            if a.bis ~= b.bis then return a.bis > b.bis end
+            if a.total ~= b.total then return a.total > b.total end
+            if a.people ~= b.people then return a.people > b.people end
         else
             if a.total ~= b.total then return a.total > b.total end
             if a.people ~= b.people then return a.people > b.people end

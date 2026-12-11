@@ -41,6 +41,8 @@ FLAVOR = {
     "wow_classic": "_classic_",
     "wow_classic_era": "_classic_era_",
     "wow_classic_beta": "_classic_beta_",
+    "wowf": "_forever_",              # WoW Forever, live since 2026-11-04
+
     "wow_classic_ptr": "_classic_ptr_",
     "wow_classic_era_ptr": "_classic_era_ptr_",
 }

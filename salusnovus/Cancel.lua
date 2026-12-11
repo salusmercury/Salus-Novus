@@ -119,7 +119,7 @@ end
 Next = function()
     local r = C.run
     if r.state ~= "checking" or r.waiting then return end
-    if not ns.Auction.IsOpen() then r.state = "idle" Changed() return end
+    if not (ns.Auction.IsOpen() and ns.Auction.Enabled()) then r.state = "idle" C.live = nil Changed() return end   -- (tabs off: the run ends, as Buy's; no part count)
     if r.i > #r.queue then r.state = "idle" Changed() return end
     local ah = AH()
     local okR, ready = Call(ah.IsThrottledMessageSystemReady)
@@ -180,6 +180,7 @@ function C.Query()
     local ah = AH()
     if not (ah and ns.Auction.IsOpen()) then return false end
     C.run.state = "loading"
+    C.live = true
     -- what was read before is stale now: nothing reads as undercut (or is
     -- cancelled as one) until it's checked again (the sweep)
     for _, row in ipairs(C.rows) do row.status = "checking" end
@@ -202,6 +203,13 @@ function C.Counts()
     local under = 0
     for _, row in ipairs(C.rows) do if row.status == "undercut" then under = under + 1 end end
     return #C.rows, under
+end
+
+--- The tab's count: undercut auctions as checked this opening, or nil.
+function C.Undercut()
+    if not (C.live and ns.Auction.Enabled() and ns.Auction.IsOpen()) then return nil end
+    local _, under = C.Counts()
+    return under
 end
 
 -- ------------------------------------------------------------ cancelling
@@ -261,8 +269,22 @@ local function LateFor(r, keyStr, id)
     return nil
 end
 
+--- One check on opening, so the tab's count is there before it's clicked:
+-- after the opening's scan (it starts a beat in; Buy waits on it the same
+-- way), and not over a run the tab already has going.
+C.openSeq = 0
+local function OpenCheck(seq)
+    local A = ns.Auction
+    if C.openSeq ~= seq or not (A.Enabled() and A.IsOpen()) then return end
+    if (A.scan.running and not A.paused) or A.scan.wantStart then
+        if C_Timer and C_Timer.After then C_Timer.After(1, function() OpenCheck(seq) end) end
+        return
+    end
+    if C.run.state == "idle" and not C.live then C.Query() end      -- (not over the tab's finished check)
+end
+
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "OWNED_AUCTIONS_UPDATED", "AUCTION_CANCELED", "COMMODITY_SEARCH_RESULTS_UPDATED",
+for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "OWNED_AUCTIONS_UPDATED", "AUCTION_CANCELED", "COMMODITY_SEARCH_RESULTS_UPDATED",
                      "ITEM_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_CLOSED" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
@@ -270,7 +292,13 @@ end
 ev:SetScript("OnEvent", function(_, event, a1)
     local r = C.run
     local ah = AH()
-    if event == "AUCTION_HOUSE_CLOSED" then
+    if event == "AUCTION_HOUSE_SHOW" then
+        C.openSeq = C.openSeq + 1
+        local seq = C.openSeq
+        if ns.Auction.Enabled() and C_Timer and C_Timer.After then C_Timer.After(1.5, function() OpenCheck(seq) end) end
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        C.openSeq = C.openSeq + 1                          -- (a pending open check is for that visit)
+        C.live = nil                                       -- last visit's count isn't news
         C.sel, C.message = nil, nil
         r.state, r.waiting, r.throttled, r.late = "idle", nil, nil, nil
         Changed()
@@ -333,3 +361,12 @@ ev:SetScript("OnEvent", function(_, event, a1)
         if late then r.late[q.keyStr] = nil Sort() Changed() else Done(r) end
     end
 end)
+
+-- tabs switched on with the AH open: the open check, as on opening
+ns.RegisterApply(function()
+    local A = ns.Auction
+    if not (A.Enabled() and A.IsOpen() and C.run.state == "idle" and not C.live) then return end
+    C.openSeq = C.openSeq + 1
+    local seq = C.openSeq
+    if C_Timer and C_Timer.After then C_Timer.After(1.5, function() OpenCheck(seq) end) end
+end, "Cancel")

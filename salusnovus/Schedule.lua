@@ -19,6 +19,9 @@ ns.Schedule = S
 -- Sneed went unwarned (the sweep).
 S.BOSS_PHASE_NPC = { [642] = true }
 function S.IsBossSource(boss, source)
+    -- A typed timer list (build_typed_raid.py) names only what matters, so
+    -- an add's or a council member's cast in it is never stray trash.
+    if boss.typed then return true end
     local first = boss.npcs and boss.npcs[1]
     if not first then return true end
     if source == first.name then return true end

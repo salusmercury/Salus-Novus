@@ -23,6 +23,7 @@ local C = function() return ns.Camping end
 local function T() return ns.Theme end
 
 local PAD, ICON, GAP, PER_ROW = 8, 36, 2, 5
+local REFRESH_BELOW = 50 * 60     -- Camp Benefits under this: sitting again shows the sit bar
 local W = PAD * 2 + PER_ROW * ICON + (PER_ROW - 1) * GAP
 
 local frame
@@ -333,10 +334,11 @@ function U.Tick()
     else
         frame.dur:Hide()
     end
-    -- The sit bar only while it earns something: already buffed, staying
-    -- seated restarts the client's minute, and the bar must not refill.
+    -- The sit bar only while it earns something: freshly buffed, staying
+    -- seated restarts the client's minute, and the bar must not refill. A
+    -- buff under 50 minutes is a top-up at a new campfire: show it (Alex).
     local sitLeft, sitDur = c.SitLeft()
-    if sitLeft and not left then
+    if sitLeft and (not left or left < REFRESH_BELOW) then
         local r, g, b = Th.Accent()
         frame.sit:SetStatusBarColor(r, g, b, 1)
         frame.sit:ClearAllPoints()

@@ -289,7 +289,7 @@ local TRIGGER_LABEL = { pull = "on the pull", time = "at a time", cast = "when t
 
 local function BuildForm()
     form = CreateFrame("Frame", nil, win)
-    form:SetSize(400, 348)
+    form:SetSize(400, 364)
     form:SetFrameLevel(win:GetFrameLevel() + 40)
     form:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -24, 60)
     form.bg = T.SolidTex(form, "BACKGROUND", T.SIDEBAR[1], T.SIDEBAR[2], T.SIDEBAR[3], 0.99)
@@ -438,6 +438,18 @@ local function BuildForm()
     form.sound = MakeCheck(form, "Raid-warning sound when it lands")
     form.sound:SetPoint("TOPLEFT", 14, -258)
 
+    -- Who sees it: the ability cards' role boxes (all ticked = everyone).
+    form.rolesCap = Cap("ROLES", 14, -292)
+    form.roles = {}
+    local prevRole
+    for _, def in ipairs({ { "tank", "Tank" }, { "healer", "Healer" }, { "dps", "DPS" } }) do
+        local cb = T.MakeLabelledCheckBox(form, def[2], 16)
+        if prevRole then cb:SetPoint("LEFT", prevRole.label, "RIGHT", 18, 0)
+        else cb:SetPoint("LEFT", form.rolesCap, "RIGHT", 10, 0) end
+        form.roles[def[1]] = cb
+        prevRole = cb
+    end
+
     -- Cancel / Save sit bottom RIGHT, Save outermost (Alex, swapped
     -- 2026-09-20); Remove, shown only for an existing reminder, takes the
     -- bottom left.
@@ -583,6 +595,10 @@ local function BuildForm()
         r.hold = hd and math.max(0.5, math.min(60, hd)) or nil
         r.icon = form.iconValue
         if r.icon == nil then r.icon = form.spellId end
+        -- Stored as Abilities stores roles: a full set is nil, an empty one "none".
+        local set, n = {}, 0
+        for role, cb in pairs(form.roles) do if cb:GetChecked() then set[role] = true; n = n + 1 end end
+        if n == 3 then r.roles = nil elseif n == 0 then r.roles = "none" else r.roles = set end
         if form.editing then
             -- Cancel first: the old timing is still armed. Then re-arm.
             if r.id then ns.ReminderCancel(r.id) end
@@ -630,6 +646,10 @@ local function OpenForm(t, spellId, abilityName, existing)
         form.colorValue = existing.color
         form.useColor:SetChecked(existing.color ~= nil)
         form.SetIcon(existing.icon or spellId)
+        local rs = existing.roles
+        for role, cb in pairs(form.roles) do
+            cb:SetChecked(rs ~= "none" and (type(rs) ~= "table" or rs[role]))
+        end
         form.delete:Show()
     else
         form.trigger = "time"
@@ -643,6 +663,7 @@ local function OpenForm(t, spellId, abilityName, existing)
         form.colorValue = nil
         form.useColor:SetChecked(false)
         form.SetIcon(spellId)
+        for _, cb in pairs(form.roles) do cb:SetChecked(true) end
         form.delete:Hide()
     end
     form.wordCap:SetText("YELL CONTAINS")
@@ -1034,6 +1055,26 @@ local function Build()
         if ns.ReturnToOptions then ns.ReturnToOptions() end
     end)
     shell.subtitle:SetText("")
+
+    -- Simulate pull: /sn test for the boss on show. Between pulls only, as
+    -- the window itself; the settings don't come back on this close.
+    win.simulate = T.MakeButton(shell.header)
+    win.simulate:SetSize(120, 24)
+    win.simulate:SetPoint("RIGHT", shell.close, "LEFT", -12, 0)
+    win.simulate:SetText("Simulate pull")
+    win.simulate:SetScript("OnClick", function()
+        local f = Fight()
+        if not f then return end
+        if (ns.Timers and ns.Timers.IsActive()) or (InCombatLockdown and InCombatLockdown()) then
+            ns.Print("Simulate pull works between pulls")
+            return
+        end
+        ns.returnToOptions = nil
+        win:Hide()
+        ns.Reminders.Test(f)
+        -- back here when the test ends (Stop test or its own end)
+        if ns.Timers.Simulating() then state.simReturn = f.encounterID end
+    end)
 
     -- Sidebar: Raids / Dungeons switch, then instances, then the picked
     -- instance's bosses with portraits (MerkUI: "a high-level picker that
@@ -1668,7 +1709,12 @@ function V.Shown() return win ~= nil and win:IsShown() end
 function V.Toggle(forceShow, encounterID)
     Build()
     if win:IsShown() and not (encounterID or forceShow) then win:Hide(); return end
-    -- between pulls only: the window covers the warnings (the sweep)
+    -- between pulls only: the window covers the warnings (the sweep). A
+    -- /sn test isn't a pull: opening ends it.
+    if ns.Timers and ns.Timers.Simulating() and not (InCombatLockdown and InCombatLockdown()) then
+        state.simReturn = nil
+        ns.Timers.StopSimulation()
+    end
     if (ns.Timers and ns.Timers.IsActive()) or (InCombatLockdown and InCombatLockdown()) then
         ns.Print("the Boss Visualizer opens between pulls")
         return
@@ -1704,6 +1750,17 @@ ns.VisualizerToggle = function(forceShow) V.Toggle(forceShow) end
 ns.Timers.Register({
     OnEncounter = function(active)
         if active and win and win:IsShown() then ns.returnToOptions = nil win:Hide() end
+        -- a Simulate pull ran out or was stopped: back to its boss (not
+        -- after a loading screen, nor when a real pull took over)
+        if not active and state.simReturn then
+            local id = state.simReturn
+            state.simReturn = nil
+            if not ns.Timers.SimDone() then return end
+            C_Timer.After(0, function()
+                if ns.Timers.IsActive() or (InCombatLockdown and InCombatLockdown()) then return end
+                V.Toggle(true, id)
+            end)
+        end
     end,
 })
 ns.VisualizerShown = V.Shown

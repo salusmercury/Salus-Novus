@@ -29,7 +29,7 @@ end
 local frame
 local bars = {}
 B._bars = bars              -- exposed for the test harness only
-local state = { preview = nil, previewBars = nil }
+local state = { preview = nil, previewBars = nil, previewPull = nil, clock = nil }
 B.state = state
 
 -- Corners: the stack's width changes when the icon side is toggled, which
@@ -114,6 +114,10 @@ local function Build()
     frame.label:SetPoint("BOTTOM", frame, "TOP", 0, 3)
     frame.label:SetTextColor(0.60, 0.58, 0.66, 1)
     frame.label:Hide()
+    -- Pull timer: time since the hub's pull (Show pull timers, on by default).
+    frame.clock = frame:CreateFontString(nil, "OVERLAY")
+    ns.SetFontSafe(frame.clock, 11, "OUTLINE")
+    frame.clock:Hide()
 
     ns.RegisterMovable(frame, "barsPos", Origin, RestorePosition)
     frame:SetScript("OnDragStart", function(self)
@@ -166,6 +170,49 @@ local function Label()
         -- Nor unlocked (Alex): the unlock overlay names the frame.
         frame.label:Hide()
     end
+end
+
+--- The pull the clock counts from: the hub's own start, or the preview's fake.
+local function ClockFrom()
+    local o = O()
+    if not (o and o.clock) or not Enabled() then return nil end
+    if state.preview then return state.previewPull end
+    return ns.Timers.IsActive() and ns.Timers.StartedAt() or nil
+end
+
+local function UpdateClock()
+    local at = frame and ClockFrom()
+    if not at then
+        if frame then frame.clock:Hide() end
+        return nil
+    end
+    local okT, txt = pcall(function()      -- a secret time can't be formatted: no clock
+        local s = math.max(0, math.floor(GetTime() - at))
+        return string.format("%d:%02d", math.floor(s / 60), s % 60)
+    end)
+    if not okT then frame.clock:Hide() return nil end
+    frame.clock:SetText(txt)
+    frame.clock:Show()
+    return at
+end
+
+local function StopClock()
+    if state.clock then state.clock:Cancel(); state.clock = nil end
+end
+
+--- One ticker while a clock shows; a stale one (fight over, preview
+-- closed, replaced) cancels itself.
+local function SyncClock()
+    if not UpdateClock() then StopClock(); return end
+    if state.clock then return end
+    local t
+    t = C_Timer.NewTicker(0.1, function()
+        if state.clock ~= t or not UpdateClock() then
+            t:Cancel()
+            if state.clock == t then state.clock = nil end
+        end
+    end)
+    state.clock = t
 end
 
 local function Refresh(placeholder)
@@ -237,8 +284,19 @@ local function Refresh(placeholder)
     frame:SetSize(w + ((iconSide ~= "none") and (h + 2) or 0), math.max(h, pos - spacing))
     ns.SyncAnchorOrigin(frame, "barsPos")
     Label()
+    -- Clock on the stack's fixed end, so it stays put as bars drop.
+    ns.SetFontSafe(frame.clock, opts.fontSize or 11, "OUTLINE")
+    frame.clock:ClearAllPoints()
+    if up then frame.clock:SetPoint("TOP", frame, "BOTTOM", 0, -3)
+    else frame.clock:SetPoint("BOTTOM", frame, "TOP", 0, 3) end
+    -- Clamp room for the clock (by the option, not IsShown: no jump mid-pull),
+    -- or a stack flush with the edge it grows from draws its clock off screen.
+    local ex = opts.clock and (3 + math.max(tonumber(frame.clock:GetStringHeight()) or 0, opts.fontSize or 11)) or 0
+    if up then frame:SetClampRectInsets(0, 0, 0, -ex)
+    else frame:SetClampRectInsets(0, 0, ex, 0) end
+    SyncClock()
     local unlocked = ns.db and ns.db.unlocked
-    if n > 0 or state.preview or unlocked then frame:Show() else frame:Hide() end
+    if n > 0 or state.preview or unlocked or frame.clock:IsShown() then frame:Show() else frame:Hide() end
 end
 B.Refresh = Refresh
 
@@ -273,7 +331,8 @@ B.Tick = Tick
 
 local function Apply()
     if not Enabled() then
-        if frame then frame:Hide() end
+        StopClock()
+        if frame then frame:Hide(); frame.clock:Hide() end
         return
     end
     Build()
@@ -290,7 +349,13 @@ local function Apply()
         -- taller than the stage (8 bars, tall bars): shrunk to fit, not clipped (the sweep)
         local stage = state.preview
         local sh, fh = tonumber(stage:GetHeight()) or 0, tonumber(frame:GetHeight()) or 0
+        -- the clock hangs off the stack's end: fit and center the pair, or the stage clips it
+        local ex = frame.clock:IsShown() and (3 + (tonumber(frame.clock:GetStringHeight()) or 12)) or 0
+        local up = ((O() or {}).direction or "down") == "up"
+        fh = fh + ex
         frame:SetScale((sh > 8 and fh > sh - 8) and (sh - 8) / fh or 1)
+        frame:ClearAllPoints()
+        frame:SetPoint("CENTER", stage, "CENTER", 0, up and ex / 2 or -ex / 2)
         frame:Show()
         return
     end
@@ -299,7 +364,11 @@ local function Apply()
         Refresh()
     elseif unlocked then
         Refresh(true)
+    elseif ClockFrom() then
+        Refresh()       -- a pull with no bars (or none left) still shows its clock
     else
+        StopClock()
+        frame.clock:Hide()
         frame:Hide()
     end
 end
@@ -320,6 +389,7 @@ function ns.BarsPreviewStart(stage)
     Build()
     state.preview = stage
     state.previewBars = ns.Timers.FakeBars(MAX_BARS, 40, true)   -- Maximum bars shows in its preview (the sweep)
+    state.previewPull = GetTime() - 42       -- a clock already running
     frame:SetParent(stage)
     frame:SetFrameStrata(stage:GetFrameStrata())
     frame:SetFrameLevel(stage:GetFrameLevel() + 5)
@@ -332,6 +402,7 @@ function ns.BarsPreviewStop()
     if not state.preview then return end
     state.preview = nil
     state.previewBars = nil
+    state.previewPull = nil
     if frame then
         frame:SetParent(UIParent)
         frame:SetFrameStrata("MEDIUM")

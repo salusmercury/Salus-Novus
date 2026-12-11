@@ -859,7 +859,9 @@ FrameMT.__index = function(t, k)
 end
 
 function CreateFrame(ftype, name, parent, template, id)
-    return makeFrame(ftype, name, parent)
+    local f = makeFrame(ftype, name, parent)
+    f.__template = template                    -- lets a test see a secure template
+    return f
 end
 
 -- Broadcast an event to every frame that registered it.

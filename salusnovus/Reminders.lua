@@ -211,6 +211,8 @@ local function Display(r, lead)
     -- and clipped to it, so a live reminder would be drawn inside the
     -- settings window. The preview's own sample sets state.sampling.
     if state.preview and not state.sampling then return end
+    -- Not for my role: never shown (no roles stored = everyone).
+    if ns.Abilities and not ns.Abilities.RolesOK(r.roles) then return end
     Build()
     if not state.preview and frame:GetParent() ~= UIParent then
         frame:SetParent(UIParent); frame:SetFrameStrata("HIGH"); RestorePosition()
@@ -650,7 +652,33 @@ end
 ns.Commands.test = function(rest)
     local boss = ns.BossByName(rest)
     if not boss then ns.Print("usage: /sn test <boss>") return end
+    R.Test(boss)
+end
+
+-- The Visualizer's Simulate pull runs this too, with the boss it shows.
+function R.Test(boss)
     local length = boss.avgLength or math.min(60, ns.Schedule.FightEnd(boss))   -- (what Simulate runs: the sweep)
     ns.Print(("simulating pull of %s for %ds"):format(boss.name, math.floor(length + 0.5)))
     ns.Timers.Simulate(boss.encounterID)
 end
+
+-- Stop test: up while a /sn test fight runs, at the top of the screen.
+local stop
+local function StopButton()
+    if stop then return stop end
+    stop = ns.Theme.MakeButton(UIParent)
+    stop:SetSize(110, 26)
+    stop:SetPoint("TOP", UIParent, "TOP", 0, -120)
+    stop:SetFrameStrata("HIGH")
+    stop:SetText("Stop test")
+    stop:SetScript("OnClick", function() ns.Timers.StopSimulation() end)
+    stop:Hide()
+    return stop
+end
+R.StopButton = function() return stop end
+ns.Timers.Register({
+    OnEncounter = function(on)
+        if on and ns.Timers.Simulating() then StopButton():Show()
+        elseif stop then stop:Hide() end
+    end,
+})

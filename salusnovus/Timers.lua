@@ -327,9 +327,9 @@ local function StartWatch()
     end)
 end
 
-StartEncounter = function(encounterID, name)
+StartEncounter = function(encounterID, name, resumed)
     state.active = true
-    state.startedAt = GetTime()
+    state.startedAt = not resumed and GetTime() or nil   -- resumed: the real pull time is unknown, no pull clock
     state.name, state.encounterID = name, encounterID
     state.boss = encounterID and ns.BossByEncounter(encounterID) or nil
     diag.encName, diag.encID = name, encounterID
@@ -370,6 +370,7 @@ EndEncounter = function()
         pcall(state.simulate.Cancel, state.simulate)
         state.simulate = nil
     end
+    state.simulated = nil
     state.active = false
     state.startedAt = nil
     state.name, state.encounterID, state.boss = nil, nil, nil
@@ -377,6 +378,7 @@ EndEncounter = function()
     SettleDown()
     Changed()
     Fire("OnEncounter", false)
+    state.simDone = nil
 end
 
 T.StartEncounter, T.EndEncounter = StartEncounter, EndEncounter
@@ -389,6 +391,7 @@ function T.Simulate(encounterID)
     if state.active then EndEncounter() end
     encounterID = boss.encounterID or encounterID
     state.simulate = true                    -- so StartEncounter skips the wipe watch
+    state.simulated = true                   -- a test fight, until it ends (Stop test)
     StartEncounter(encounterID, boss.name)
     state.simulate = nil
     if C_Timer and C_Timer.NewTimer then
@@ -397,11 +400,29 @@ function T.Simulate(encounterID)
         local length = boss.avgLength or math.min(60, ns.Schedule.FightEnd(boss))
         state.simulate = C_Timer.NewTimer(length, function()
             state.simulate = nil
-            if state.active and state.encounterID == encounterID then EndEncounter() end
+            if state.active and state.encounterID == encounterID then
+                state.simDone = true
+                EndEncounter()
+            end
         end)
     end
     return true
 end
+
+--- A /sn test fight is up (not a real pull).
+function T.Simulating() return state.active == true and state.simulated == true end
+
+--- End a /sn test fight early; a real pull is never touched.
+function T.StopSimulation()
+    if not T.Simulating() then return false end
+    state.simDone = true
+    EndEncounter()
+    return true
+end
+
+--- Inside the end callbacks: the test ran out or was stopped (not a zone
+-- change or a real pull taking over).
+function T.SimDone() return state.simDone == true end
 
 ns.On("ENCOUNTER_START", function(id, name)
     if ns.IsSecret(id) then id = nil else id = tonumber(id) end
@@ -435,7 +456,9 @@ local function OnZone()
     local inProg = InProgress()
     if inProg == true then
         -- A /reload or a disconnect lands here mid-fight.
-        if not state.active then StartEncounter(nil, nil) end
+        if not state.active then
+            StartEncounter(nil, nil, true)
+        end
     elseif state.active then
         EndEncounter()
     elseif next(bars) ~= nil then
